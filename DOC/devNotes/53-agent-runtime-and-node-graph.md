@@ -1,6 +1,6 @@
 # 53 · Agent Runtime / Tools / 节点图 — 实施计划
 
-> **状态**：**阶段 2 可验证** · **§17 节点图为编排真相源** · **§17.11 / G2d：开始·结束 + 边驱动主路径（零兼容旧线性默认链）** · **G5：branch then/else + kind:node `runNode` 图游标运行时** · 线性 `AgentPipelinePolicy` / §16.9 双列列表 **放弃为长期中心** · 编辑器 `@xyflow/vue`
+> **状态**：**阶段 2 可验证** · **§17 节点图为编排真相源** · **§17.11 / G2d：开始·结束 + 边驱动主路径（零兼容旧线性默认链）** · **G5：branch then/else + kind:node `runNode` 图游标运行时** · **G6：fork/join 完整并行子 agent loop** · 线性 `AgentPipelinePolicy` / §16.9 双列列表 **放弃为长期中心** · 编辑器 `@xyflow/vue`
 
 
 
@@ -677,6 +677,7 @@ flowchart LR
 | 2026-11-27 | §17.9–17.10：节点调色板三分区；if/else（branch）编辑器试点 |
 | 2026-11-27 | §17.11：开始/结束节点；边驱动主路径；零兼容旧线性流水线；无边孤儿可调试 |
 | 2026-11-27 | G5：保存允许 branch 双出边；图游标运行时（then/else + runNode / prev_node_ok） |
+| 2026-11-30 | G6：fork/join 完整并行子 agent loop（`runSubAgentArmsParallel`）；调色板 Fork/Join；无 GraphDocument 迁移 |
 | 2026-11-24 | §16.9：定案 — 会话覆盖全局、非多预设单文档、模式开关实时切换 |
 
 ---
@@ -993,7 +994,7 @@ fork ───┼─▶ sub: lore ─────┼─▶ join ─▶ prose / �
 - **多→1**：join（多名入端口或约定合并策略）；默认等全部前驱（optional 边可缺席）。  
 - 与「单 agent loop 内连续调多个 tool」不同：子 agent 并行是多 complete / 多 loop，在图里汇合。
 
-v0 可不实现并行；schema 预留 join/多入边，避免再改真相源。
+**G6 已实现**：显式 `kind:fork` / `kind:join`；每臂独立 `runAgentLoop`（`runSubAgentArmsParallel`），配额计入父 run；fail-fast；落盘仍为 `steps` 袋 + `edges`（非 GraphDocument 大迁移）。
 
 ### 17.5 编辑器：`@xyflow/vue`（Vue Flow 2）
 
@@ -1018,8 +1019,8 @@ GraphDocument
 ```
 
 - v0：仅链式（每节点至多一入一出 + 单 prose）即可替换今日出站路径。  
-- v1：`branch` 条件边（支撑 init/patch 互斥）。  
-- v2：fork/join 并行子 agent。  
+- v1：`branch` 条件边（支撑 init/patch 互斥）— **G5 ✅**。  
+- v2：fork/join 并行子 agent — **G6 ✅**（完整子 loop，非仅并行 tool）。  
 
 `proseCommitted`、write 后不清主泡等 **流式相位语义** 仍有效，挂在 prose 节点与其后继边上，而不是线性 phase 机独占。
 
@@ -1036,7 +1037,7 @@ GraphDocument
 | **G3 · 下钻子图** | 新层编辑 `GraphTemplate`；样例导入 |
 | **G4 · 执行器 v0** | 主路径图出站替换线性 stages 真相（可暂编译为 loop stages） |
 | **G5 · branch 执行** | ✅ 条件边求值 + `runNode`；`createAgentGraphRuntime` / `dispatchAgentNodeCall`；样例互斥 write |
-| **G6 · fork/join** | 并行子 agent |
+| **G6 · fork/join** | ✅ 并行完整子 agent loop；`runSubAgentArmsParallel` + 图游标 settle；调色板 Fork/Join |
 
 ### 17.8 非目标（本定案不承诺）
 

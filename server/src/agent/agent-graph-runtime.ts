@@ -6,6 +6,7 @@
 import {
   agentEdgeAdjacency,
   agentStepNodeId,
+  collectForkArms,
   indexAgentSteps,
 } from './agent-graph.js'
 import type {
@@ -13,6 +14,10 @@ import type {
   AgentFlowEdgeConfig,
   AgentPipelineStepConfig,
 } from './agent-settings-types.js'
+import {
+  SUBAGENT_MAX_STEPS_PER_ARM_DEFAULT,
+  type SubAgentArmResult,
+} from './agent-subagent-types.js'
 import type { CompileToolMeta } from './agent-settings-compile.js'
 import {
   isToolCallBudgetExhausted,
@@ -37,6 +42,17 @@ export type GraphRunNodeFn = (
 ) => Promise<
   | { ok: true; outputs: Record<string, unknown> }
   | { ok: false; code: string; detail?: string }
+>
+
+/** 父 loop 注入：并行跑 fork 各臂完整子 agent loop */
+export type GraphRunParallelArmsFn = (spec: {
+  forkId: string
+  joinId: string
+  arms: { armId: string; steps: AgentPipelineStepConfig[] }[]
+  maxStepsPerArm: number
+}) => Promise<
+  | { ok: true; results: SubAgentArmResult[]; stepsUsedTotal: number }
+  | { ok: false; code: string; detail?: string; results?: SubAgentArmResult[] }
 >
 
 function singleOut(
@@ -123,9 +139,17 @@ export function buildGraphPolicyPreview(
     if (step.kind === 'branch') branchCount += 1
   }
   const uniq = [...new Set(toolNames)]
+  let forkCount = 0
+  for (const id of reachable) {
+    if (byId.get(id)?.kind === 'fork') forkCount += 1
+  }
   const arms =
     branchCount > 0
       ? ` ${branchCount} condition node(s); branch arms are mutually exclusive.`
+      : ''
+  const forks =
+    forkCount > 0
+      ? ` ${forkCount} fork node(s); parallel sub-agent arms join before continuing.`
       : ''
   return {
     schemaVersion: 1,
@@ -136,7 +160,7 @@ export function buildGraphPolicyPreview(
         step: 1,
         title: 'Graph cursor runtime',
         instruction:
-          `Executed by graph cursor (not a linear stage list).${arms}` +
+          `Executed by graph cursor (not a linear stage list).${arms}${forks}` +
           (uniq.length
             ? ` Tools on graph (not order): ${uniq.join(', ')}.`
             : ''),
@@ -199,7 +223,16 @@ export function createAgentGraphRuntime(opts: {
   toolMeta: CompileToolMeta[]
   defaultsByTool?: ReadonlyMap<string, number>
   runNode: GraphRunNodeFn
-}): AgentPipelineRuntime {
+  /** G6：父 chat-agent-run 注入；缺省则遇 fork settleFault */
+  runParallelArms?: GraphRunParallelArmsFn
+  /** 父 loop maxSteps；用于 fork 配额 */
+  parentMaxSteps?: number
+}): AgentPipelineRuntime & {
+  drainForkJoinResults: () => SubAgentArmResult[] | null
+  noteParentStepConsumed: (n?: number) => void
+  parentStepsRemaining: () => number
+  isSharedBudgetExhausted: () => boolean
+} {
   const byId = indexAgentSteps(opts.steps)
   const outs = agentEdgeAdjacency(opts.edges)
   const defsByName = new Map(
@@ -220,6 +253,16 @@ export function createAgentGraphRuntime(opts: {
   let lastNodeOk: boolean | null = null
   const successfulCalls = new Map<string, number>()
   const attemptCalls = new Map<string, number>()
+  /**
+   * 共享预算已消耗（fork 子 loop 步数 + 父 loop 步）。
+   * 勿用 Math.max(parentStepIndex, stepIndex)：子 loop 消耗后父 stepIndex 仍从 0 起。
+   */
+  let stepsConsumed = 0
+  const parentMaxStepsBudget = clampPositiveInt(opts.parentMaxSteps ?? 12, 12)
+  let pendingForkJoinResults: SubAgentArmResult[] | null = null
+  let settleFaultCode: string | null = null
+  /** 已成功跑过的 fork（防 settle 重入） */
+  const completedForkIds = new Set<string>()
 
   const successCount = (name: string): number =>
     successfulCalls.get(name.trim()) ?? 0
@@ -270,7 +313,7 @@ export function createAgentGraphRuntime(opts: {
     if (step.kind === 'tool') {
       return stageForTool(step, metaByName.get(step.toolName), stepCounter || 1)
     }
-    // start / node / branch 应被 settle 掉；兜底空 offer
+    // start / node / branch / fork / join 应被 settle 掉；兜底空 offer
     return {
       id: agentStepNodeId(step),
       kind: 'tool',
@@ -292,7 +335,17 @@ export function createAgentGraphRuntime(opts: {
 
   let settleStuck = false
 
+  const latchFault = (code: string): void => {
+    settleFaultCode = code
+    settleStuck = true
+  }
+
   const settlePending = async (): Promise<void> => {
+    // 已闩锁的故障：禁止清零后重试（否则会重复跑 fork 臂）
+    if (settleFaultCode) {
+      settleStuck = true
+      return
+    }
     settleStuck = false
     for (let guard = 0; guard < 64; guard++) {
       const step = currentStep()
@@ -338,6 +391,55 @@ export function createAgentGraphRuntime(opts: {
         }
         cursor = edge.target
         continue
+      }
+      if (step.kind === 'fork') {
+        const forkId = agentStepNodeId(step)
+        if (completedForkIds.has(forkId)) {
+          latchFault('fork_reentered')
+          return
+        }
+        if (!opts.runParallelArms) {
+          latchFault('fork_runner_missing')
+          return
+        }
+        const collected = collectForkArms(forkId, opts.steps, opts.edges)
+        if (!collected.ok) {
+          latchFault(collected.code)
+          return
+        }
+        const maxStepsPerArm =
+          typeof step.maxStepsPerArm === 'number' && step.maxStepsPerArm >= 1
+            ? step.maxStepsPerArm
+            : SUBAGENT_MAX_STEPS_PER_ARM_DEFAULT
+        if (parentMaxStepsBudget - stepsConsumed < collected.arms.length) {
+          latchFault('fork_quota_exhausted')
+          return
+        }
+        const ran = await opts.runParallelArms({
+          forkId,
+          joinId: collected.joinId,
+          arms: collected.arms,
+          maxStepsPerArm,
+        })
+        if (!ran.ok) {
+          latchFault(ran.code)
+          return
+        }
+        pendingForkJoinResults = ran.results
+        stepsConsumed += ran.stepsUsedTotal
+        completedForkIds.add(forkId)
+        // 跳过臂节点：游标落到 join 再向下
+        cursor = collected.joinId
+        if (!advanceFrom(collected.joinId)) {
+          settleStuck = true
+          return
+        }
+        continue
+      }
+      if (step.kind === 'join') {
+        // 正常路径由 fork 执行后 advance；单独落到 join 视为结构错误
+        latchFault('join_without_fork')
+        return
       }
       settleStuck = true
       return
@@ -453,7 +555,14 @@ export function createAgentGraphRuntime(opts: {
   const consumeStageEnterInstruction = (): string | null => {
     const step = currentStep()
     if (!step || step.kind === 'start' || step.kind === 'end') return null
-    if (step.kind === 'node' || step.kind === 'branch') return null
+    if (
+      step.kind === 'node' ||
+      step.kind === 'branch' ||
+      step.kind === 'fork' ||
+      step.kind === 'join'
+    ) {
+      return null
+    }
     if (announcedCursor === cursor) return null
     announcedCursor = cursor
     stepCounter += 1
@@ -487,6 +596,34 @@ export function createAgentGraphRuntime(opts: {
     successfulCallCount: successCount,
     consumeStageEnterInstruction,
     settlePending,
-    settleFault: () => (settleStuck ? 'graph_settle_stuck' : null),
+    settleFault: () =>
+      settleFaultCode
+        ? settleFaultCode
+        : settleStuck
+          ? 'graph_settle_stuck'
+          : null,
+    drainForkJoinResults: () => {
+      const r = pendingForkJoinResults
+      pendingForkJoinResults = null
+      return r
+    },
+    /** 父 loop 每步计 1；与 fork 子步共享预算 */
+    noteParentStepConsumed: (n = 1) => {
+      const add =
+        typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 1
+      stepsConsumed += add
+    },
+    parentStepsRemaining: () =>
+      Math.max(0, parentMaxStepsBudget - stepsConsumed),
+    isSharedBudgetExhausted: () => {
+      if (stepsConsumed < parentMaxStepsBudget) return false
+      const step = currentStep()
+      return step?.kind !== 'end'
+    },
   }
+}
+
+function clampPositiveInt(n: number, fallback: number): number {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return fallback
+  return Math.max(1, Math.floor(n))
 }

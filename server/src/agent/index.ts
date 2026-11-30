@@ -65,14 +65,26 @@ export {
   createAgentGraphRuntime,
   buildGraphPolicyPreview,
   type GraphRunNodeFn,
+  type GraphRunParallelArmsFn,
 } from './agent-graph-runtime.js'
 export {
   validateAgentGraph,
   needsAgentGraphRuntime,
   needsAgentNodeDispatch,
+  needsAgentForkDispatch,
   seedMinimalAgentGraph,
   walkMainPath,
+  collectForkArms,
+  walkForkArmToJoin,
 } from './agent-graph.js'
+export {
+  runSubAgentArm,
+  runSubAgentArmsParallel,
+  formatForkJoinArmResultsUserMessage,
+  SUBAGENT_MAX_STEPS_PER_ARM_DEFAULT,
+  type SubAgentArmResult,
+  type SubAgentArmSpec,
+} from './agent-subagent-run.js'
 export {
   clampToolMaxCallsPerTurn,
   defaultMaxCallsForPhase,

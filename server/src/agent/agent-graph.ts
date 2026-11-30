@@ -15,6 +15,8 @@ export function agentStepNodeId(step: AgentPipelineStepConfig): string {
   if (step.kind === 'end') return 'end'
   if (step.kind === 'prose') return 'prose'
   if (step.kind === 'branch') return `branch:${step.id}`
+  if (step.kind === 'fork') return `fork:${step.id}`
+  if (step.kind === 'join') return `join:${step.id}`
   if (step.kind === 'node') return `node:${step.id}`
   return `tool:${step.toolName}`
 }
@@ -82,6 +84,71 @@ function isBranchStep(
   return step?.kind === 'branch'
 }
 
+/** fork 臂：自首节点线性走到 join；中间仅 tool|node */
+export function walkForkArmToJoin(
+  startId: string,
+  byId: Map<string, AgentPipelineStepConfig>,
+  outs: Map<string, AgentFlowEdgeConfig[]>,
+):
+  | { ok: true; joinId: string; armSteps: AgentPipelineStepConfig[] }
+  | { ok: false; code: string } {
+  const armSteps: AgentPipelineStepConfig[] = []
+  let cur = startId
+  const seen = new Set<string>()
+  for (let guard = 0; guard < 64; guard++) {
+    if (seen.has(cur)) return { ok: false, code: 'fork_arm_invalid' }
+    seen.add(cur)
+    const step = byId.get(cur)
+    if (!step) return { ok: false, code: 'edge_endpoint_missing' }
+    if (step.kind === 'join') {
+      if (armSteps.length === 0) return { ok: false, code: 'fork_arm_empty' }
+      return { ok: true, joinId: agentStepNodeId(step), armSteps }
+    }
+    if (step.kind !== 'tool' && step.kind !== 'node') {
+      return { ok: false, code: 'fork_arm_invalid' }
+    }
+    armSteps.push(step)
+    const next = outs.get(cur) ?? []
+    if (next.length !== 1) return { ok: false, code: 'fork_arm_invalid' }
+    cur = next[0]!.target
+  }
+  return { ok: false, code: 'fork_arm_invalid' }
+}
+
+/** 解析 fork 的全部并行臂（校验已通过时供运行时使用） */
+export function collectForkArms(
+  forkNodeId: string,
+  steps: AgentPipelineStepConfig[],
+  edges: AgentFlowEdgeConfig[],
+):
+  | {
+      ok: true
+      joinId: string
+      arms: { armId: string; steps: AgentPipelineStepConfig[] }[]
+    }
+  | { ok: false; code: string } {
+  const byId = indexAgentSteps(steps)
+  const outs = agentEdgeAdjacency(edges)
+  const outEdges = outs.get(forkNodeId) ?? []
+  if (outEdges.length < 2) return { ok: false, code: 'fork_too_few_outs' }
+  const arms: { armId: string; steps: AgentPipelineStepConfig[] }[] = []
+  let joinId: string | null = null
+  for (let i = 0; i < outEdges.length; i++) {
+    const edge = outEdges[i]!
+    const walked = walkForkArmToJoin(edge.target, byId, outs)
+    if (!walked.ok) return { ok: false, code: walked.code }
+    if (joinId === null) joinId = walked.joinId
+    else if (joinId !== walked.joinId) {
+      return { ok: false, code: 'fork_arms_join_mismatch' }
+    }
+    arms.push({
+      armId: `${forkNodeId}:arm${i}:${agentStepNodeId(walked.armSteps[0]!)}`,
+      steps: walked.armSteps,
+    })
+  }
+  return { ok: true, joinId: joinId!, arms }
+}
+
 /**
  * 保存用结构校验：允许 branch 多出边；非 branch 至多一出边。
  * 要求从 start 出发能到达 prose 与 end（可经不同支路）。
@@ -102,6 +169,8 @@ export function validateAgentGraph(
 
   const seenTools = new Set<string>()
   const seenBranchIds = new Set<string>()
+  const seenForkIds = new Set<string>()
+  const seenJoinIds = new Set<string>()
   const seenNodeIds = new Set<string>()
   for (const s of steps) {
     if (s.kind === 'tool') {
@@ -114,6 +183,27 @@ export function validateAgentGraph(
         throw new AgentSettingsValidationError('duplicate_branch_id')
       }
       seenBranchIds.add(s.id)
+    } else if (s.kind === 'fork') {
+      if (seenForkIds.has(s.id)) {
+        throw new AgentSettingsValidationError('duplicate_fork_id')
+      }
+      seenForkIds.add(s.id)
+      if (
+        s.maxStepsPerArm !== undefined &&
+        (typeof s.maxStepsPerArm !== 'number' ||
+          !Number.isFinite(s.maxStepsPerArm) ||
+          s.maxStepsPerArm < 1)
+      ) {
+        throw new AgentSettingsValidationError('fork_max_steps_invalid')
+      }
+    } else if (s.kind === 'join') {
+      if (seenJoinIds.has(s.id)) {
+        throw new AgentSettingsValidationError('duplicate_join_id')
+      }
+      seenJoinIds.add(s.id)
+      if (s.wait !== undefined && s.wait !== 'all') {
+        throw new AgentSettingsValidationError('join_wait_invalid')
+      }
     } else if (s.kind === 'node') {
       if (seenNodeIds.has(s.id)) {
         throw new AgentSettingsValidationError('duplicate_node_id')
@@ -146,6 +236,10 @@ export function validateAgentGraph(
       if (outEdges.length > 2) {
         throw new AgentSettingsValidationError('branch_too_many_outs')
       }
+      continue
+    }
+    if (step.kind === 'fork') {
+      // 出边数量在可达集校验中要求 ≥2
       continue
     }
     if (outEdges.length > 1) {
@@ -186,6 +280,89 @@ export function validateAgentGraph(
       if (thenN !== 1 || elseN !== 1) {
         throw new AgentSettingsValidationError('branch_handles_required')
       }
+    }
+  }
+
+  // 入边索引：用于 join 前驱必须来自某 fork 臂
+  const ins = new Map<string, AgentFlowEdgeConfig[]>()
+  for (const e of edgeList) {
+    const list = ins.get(e.target) ?? []
+    list.push(e)
+    ins.set(e.target, list)
+  }
+
+  // 可达 fork/join：臂须线性汇同一 join；臂上仅 tool|node
+  const joinOwnerFork = new Map<string, string>()
+  for (const id of reachable) {
+    const step = byId.get(id)
+    if (!step) continue
+    if (step.kind === 'join') {
+      if ((indeg.get(id) ?? 0) < 2) {
+        throw new AgentSettingsValidationError('join_too_few_ins')
+      }
+      if ((outs.get(id)?.length ?? 0) > 1) {
+        throw new AgentSettingsValidationError('join_too_many_outs')
+      }
+      continue
+    }
+    if (step.kind !== 'fork') continue
+    const outEdges = outs.get(id) ?? []
+    if (outEdges.length < 2) {
+      throw new AgentSettingsValidationError('fork_too_few_outs')
+    }
+    let sharedJoinId: string | null = null
+    for (const edge of outEdges) {
+      const arm = walkForkArmToJoin(edge.target, byId, outs)
+      if (!arm.ok) {
+        throw new AgentSettingsValidationError(arm.code)
+      }
+      if (sharedJoinId === null) sharedJoinId = arm.joinId
+      else if (sharedJoinId !== arm.joinId) {
+        throw new AgentSettingsValidationError('fork_arms_join_mismatch')
+      }
+    }
+    if (sharedJoinId) {
+      const prev = joinOwnerFork.get(sharedJoinId)
+      if (prev && prev !== id) {
+        throw new AgentSettingsValidationError('join_multiple_forks')
+      }
+      joinOwnerFork.set(sharedJoinId, id)
+    }
+  }
+
+  // join 的每条入边前驱沿唯一入边回溯须到达所属 fork（禁止 branch 双路冒充 join）
+  for (const [joinId, forkId] of joinOwnerFork) {
+    const inEdges = ins.get(joinId) ?? []
+    for (const ie of inEdges) {
+      let cur = ie.source
+      const seen = new Set<string>()
+      let ok = false
+      for (let g = 0; g < 64; g++) {
+        if (seen.has(cur)) break
+        seen.add(cur)
+        if (cur === forkId) {
+          ok = true
+          break
+        }
+        const s = byId.get(cur)
+        if (!s || s.kind === 'branch' || s.kind === 'join' || s.kind === 'start') {
+          break
+        }
+        const preds = ins.get(cur) ?? []
+        if (preds.length !== 1) break
+        cur = preds[0]!.source
+      }
+      if (!ok) {
+        throw new AgentSettingsValidationError('join_pred_not_from_fork')
+      }
+    }
+  }
+
+  // 可达 join 必须有所属 fork（禁止孤立 join 仅靠多入边）
+  for (const id of reachable) {
+    if (byId.get(id)?.kind !== 'join') continue
+    if (!joinOwnerFork.has(id)) {
+      throw new AgentSettingsValidationError('join_without_fork')
     }
   }
 
@@ -322,7 +499,7 @@ export function reachableNodeIdsFromStart(
 }
 
 /**
- * 可达集含 branch / node → 须用图游标运行时（G5），不可仅靠线性 walk 编译。
+ * 可达集含 branch / node / fork / join → 须用图游标运行时（G5/G6）。
  */
 export function needsAgentGraphRuntime(
   steps: AgentPipelineStepConfig[],
@@ -333,7 +510,14 @@ export function needsAgentGraphRuntime(
   const reachable = reachableNodeIdsFromStart(steps, edges ?? [])
   for (const id of reachable) {
     const s = byId.get(id)
-    if (s?.kind === 'branch' || s?.kind === 'node') return true
+    if (
+      s?.kind === 'branch' ||
+      s?.kind === 'node' ||
+      s?.kind === 'fork' ||
+      s?.kind === 'join'
+    ) {
+      return true
+    }
   }
   return false
 }
@@ -348,6 +532,20 @@ export function needsAgentNodeDispatch(
   const reachable = reachableNodeIdsFromStart(steps, edges ?? [])
   for (const id of reachable) {
     if (byId.get(id)?.kind === 'node') return true
+  }
+  return false
+}
+
+/** 可达 fork → 出站须 conversationId（子臂 tool 走 dispatch） */
+export function needsAgentForkDispatch(
+  steps: AgentPipelineStepConfig[],
+  edges: AgentFlowEdgeConfig[] | undefined,
+): boolean {
+  if (steps.length === 0) return false
+  const byId = indexAgentSteps(steps)
+  const reachable = reachableNodeIdsFromStart(steps, edges ?? [])
+  for (const id of reachable) {
+    if (byId.get(id)?.kind === 'fork') return true
   }
   return false
 }

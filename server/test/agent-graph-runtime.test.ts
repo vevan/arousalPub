@@ -565,3 +565,322 @@ describe('agent graph runtime G5', () => {
     assert.equal(rt.successfulCallCount('trace_init'), 0)
   })
 })
+
+describe('agent graph runtime G6 fork/join', () => {
+  const knowledgeDef: AgentToolDefinition = {
+    type: 'function',
+    function: {
+      name: 'knowledge_search',
+      description: 'knowledge',
+      parameters: { type: 'object', properties: {} },
+    },
+  }
+  const memoryDef: AgentToolDefinition = {
+    type: 'function',
+    function: {
+      name: 'memory_search',
+      description: 'memory',
+      parameters: { type: 'object', properties: {} },
+    },
+  }
+
+  const forkJoinSteps = [
+    { kind: 'start' as const },
+    { kind: 'fork' as const, id: 'f1', maxStepsPerArm: 3 },
+    {
+      kind: 'tool' as const,
+      toolName: 'lore_search',
+      required: true,
+      maxCalls: 1 as const,
+    },
+    {
+      kind: 'tool' as const,
+      toolName: 'knowledge_search',
+      required: true,
+      maxCalls: 1 as const,
+    },
+    {
+      kind: 'tool' as const,
+      toolName: 'memory_search',
+      required: true,
+      maxCalls: 1 as const,
+    },
+    { kind: 'join' as const, id: 'j1', wait: 'all' as const },
+    { kind: 'prose' as const },
+    { kind: 'end' as const },
+  ]
+  const forkJoinEdges = [
+    { id: 'e0', source: 'start', target: 'fork:f1' },
+    { id: 'e1', source: 'fork:f1', target: 'tool:lore_search' },
+    { id: 'e2', source: 'fork:f1', target: 'tool:knowledge_search' },
+    { id: 'e3', source: 'fork:f1', target: 'tool:memory_search' },
+    { id: 'e4', source: 'tool:lore_search', target: 'join:j1' },
+    { id: 'e5', source: 'tool:knowledge_search', target: 'join:j1' },
+    { id: 'e6', source: 'tool:memory_search', target: 'join:j1' },
+    { id: 'e7', source: 'join:j1', target: 'prose' },
+    { id: 'e8', source: 'prose', target: 'end' },
+  ]
+
+  it('validateAgentGraph accepts fork→three tools→join', () => {
+    validateAgentGraph(
+      forkJoinSteps,
+      forkJoinEdges,
+      new Map([
+        ['lore_search', 'read'],
+        ['knowledge_search', 'read'],
+        ['memory_search', 'read'],
+      ]),
+    )
+    assert.equal(needsAgentGraphRuntime(forkJoinSteps, forkJoinEdges), true)
+  })
+
+  it('rejects fork with empty arm', () => {
+    assert.throws(
+      () =>
+        validateAgentGraph(
+          [
+            { kind: 'start' },
+            { kind: 'fork', id: 'f' },
+            { kind: 'tool', toolName: 'lore_search' },
+            { kind: 'join', id: 'j' },
+            { kind: 'prose' },
+            { kind: 'end' },
+          ],
+          [
+            { id: 'a', source: 'start', target: 'fork:f' },
+            { id: 'b', source: 'fork:f', target: 'tool:lore_search' },
+            { id: 'c', source: 'fork:f', target: 'join:j' },
+            { id: 'd', source: 'tool:lore_search', target: 'join:j' },
+            { id: 'e', source: 'join:j', target: 'prose' },
+            { id: 'f', source: 'prose', target: 'end' },
+          ],
+          new Map([['lore_search', 'read']]),
+        ),
+      /fork_arm_empty/,
+    )
+  })
+
+  it('settles fork with parallel sub-agent loops then prose', async () => {
+    const armToolCalls = new Map<string, number>()
+    let rt!: ReturnType<typeof createAgentGraphRuntime>
+    rt = createAgentGraphRuntime({
+      steps: forkJoinSteps,
+      edges: forkJoinEdges,
+      toolDefinitions: [loreDef, knowledgeDef, memoryDef],
+      toolMeta: [
+        { name: 'lore_search', phase: 'read', maxCallsPerTurn: 1 },
+        { name: 'knowledge_search', phase: 'read', maxCallsPerTurn: 1 },
+        { name: 'memory_search', phase: 'read', maxCallsPerTurn: 1 },
+      ],
+      parentMaxSteps: 16,
+      runNode: async () => ({ ok: true as const, outputs: { ok: true } }),
+      runParallelArms: async (spec) => {
+        const { runSubAgentArmsParallel } = await import(
+          '../src/agent/agent-subagent-run.js'
+        )
+        return runSubAgentArmsParallel({
+          arms: spec.arms,
+          maxStepsPerArm: spec.maxStepsPerArm,
+          parentStepsRemaining: rt.parentStepsRemaining(),
+          toolDefinitions: [loreDef, knowledgeDef, memoryDef],
+          toolMeta: [
+            { name: 'lore_search', phase: 'read', maxCallsPerTurn: 1 },
+            { name: 'knowledge_search', phase: 'read', maxCallsPerTurn: 1 },
+            { name: 'memory_search', phase: 'read', maxCallsPerTurn: 1 },
+          ],
+          baseMessages: [{ role: 'user', content: 'query' }],
+          runNode: async () => ({ ok: true as const, outputs: { ok: true } }),
+          executeTool: async (name) => {
+            armToolCalls.set(name, (armToolCalls.get(name) ?? 0) + 1)
+            return {
+              ok: true as const,
+              content: JSON.stringify({ hits: [name] }),
+            }
+          },
+          complete: async ({ tools }): Promise<AssistantModelTurn> => {
+            const offered = tools?.[0]?.function.name
+            if (!offered) {
+              return { content: '', toolCalls: [], finishReason: 'stop' }
+            }
+            return {
+              content: '',
+              toolCalls: [
+                {
+                  id: `c-${offered}`,
+                  type: 'function',
+                  function: { name: offered, arguments: '{}' },
+                },
+              ],
+              finishReason: 'tool_calls',
+            }
+          },
+        })
+      },
+    })
+
+    await rt.settlePending()
+    assert.equal(rt.settleFault?.(), null)
+    assert.equal(rt.currentStage().id, 'prose')
+    const drained = rt.drainForkJoinResults()
+    assert.ok(drained)
+    assert.equal(drained!.length, 3)
+    assert.ok(drained!.every((r) => r.ok))
+    assert.equal(armToolCalls.get('lore_search'), 1)
+    assert.equal(armToolCalls.get('knowledge_search'), 1)
+    assert.equal(armToolCalls.get('memory_search'), 1)
+
+    let modelCalls = 0
+    const result = await runAgentLoop({
+      messages: [{ role: 'user', content: 'hi' }],
+      settlePending: () => rt.settlePending(),
+      pipelineFault: () => rt.settleFault?.() ?? null,
+      isPipelineComplete: () =>
+        rt.currentStage().id === 'end' && !rt.settleFault?.(),
+      resolveTools: () => rt.offerToolDefinitions(),
+      resolveToolChoice: () => rt.toolChoice(),
+      prepareStepMessages: ({ messages }) => {
+        const instruction = rt.consumeStageEnterInstruction()
+        if (instruction) messages.push({ role: 'user', content: instruction })
+      },
+      complete: async (): Promise<AssistantModelTurn> => {
+        modelCalls += 1
+        const turn = {
+          content: 'merged reply',
+          toolCalls: [] as AssistantModelTurn['toolCalls'],
+          finishReason: 'stop' as const,
+        }
+        if (turn.content.trim() && rt.currentStage().kind === 'prose') {
+          rt.onProseCommitted()
+          await rt.settlePending()
+        }
+        return turn
+      },
+      onProgress: (ev) => {
+        if (ev.type === 'prose_committed') rt.onProseCommitted()
+      },
+    })
+    assert.equal(result.ok, true)
+    assert.equal(result.content, 'merged reply')
+    assert.equal(modelCalls, 1)
+    assert.equal(rt.currentStage().id, 'end')
+  })
+
+  it('fail-fast: one arm failure aborts settle', async () => {
+    const rt = createAgentGraphRuntime({
+      steps: forkJoinSteps,
+      edges: forkJoinEdges,
+      toolDefinitions: [loreDef, knowledgeDef, memoryDef],
+      toolMeta: [
+        { name: 'lore_search', phase: 'read', maxCallsPerTurn: 1 },
+        { name: 'knowledge_search', phase: 'read', maxCallsPerTurn: 1 },
+        { name: 'memory_search', phase: 'read', maxCallsPerTurn: 1 },
+      ],
+      parentMaxSteps: 16,
+      runNode: async () => ({ ok: true as const, outputs: { ok: true } }),
+      runParallelArms: async () => ({
+        ok: false as const,
+        code: 'fork_arm_failed',
+        detail: 'arm knowledge failed',
+      }),
+    })
+    await rt.settlePending()
+    assert.equal(rt.settleFault?.(), 'fork_arm_failed')
+  })
+
+  it('quota: insufficient parent steps → fork_quota_exhausted', async () => {
+    const rt = createAgentGraphRuntime({
+      steps: forkJoinSteps,
+      edges: forkJoinEdges,
+      toolDefinitions: [loreDef, knowledgeDef, memoryDef],
+      toolMeta: [
+        { name: 'lore_search', phase: 'read', maxCallsPerTurn: 1 },
+        { name: 'knowledge_search', phase: 'read', maxCallsPerTurn: 1 },
+        { name: 'memory_search', phase: 'read', maxCallsPerTurn: 1 },
+      ],
+      parentMaxSteps: 2,
+      runNode: async () => ({ ok: true as const, outputs: { ok: true } }),
+      runParallelArms: async () => {
+        throw new Error('should not run arms')
+      },
+    })
+    // remaining 2 < 3 arms
+    await rt.settlePending()
+    assert.equal(rt.settleFault?.(), 'fork_quota_exhausted')
+  })
+
+  it('does not re-run fork after latched fault', async () => {
+    let armRuns = 0
+    const rt = createAgentGraphRuntime({
+      steps: forkJoinSteps,
+      edges: forkJoinEdges,
+      toolDefinitions: [loreDef, knowledgeDef, memoryDef],
+      toolMeta: [
+        { name: 'lore_search', phase: 'read', maxCallsPerTurn: 1 },
+        { name: 'knowledge_search', phase: 'read', maxCallsPerTurn: 1 },
+        { name: 'memory_search', phase: 'read', maxCallsPerTurn: 1 },
+      ],
+      parentMaxSteps: 16,
+      runNode: async () => ({ ok: true as const, outputs: { ok: true } }),
+      runParallelArms: async () => {
+        armRuns += 1
+        return {
+          ok: false as const,
+          code: 'fork_arm_failed',
+          detail: 'boom',
+        }
+      },
+    })
+    await rt.settlePending()
+    assert.equal(rt.settleFault?.(), 'fork_arm_failed')
+    assert.equal(armRuns, 1)
+    await rt.settlePending()
+    await rt.settlePending()
+    assert.equal(armRuns, 1)
+    assert.equal(rt.settleFault?.(), 'fork_arm_failed')
+  })
+
+  it('rejects join fed only by branch arms', () => {
+    assert.throws(
+      () =>
+        validateAgentGraph(
+          [
+            { kind: 'start' },
+            {
+              kind: 'branch',
+              id: 'br',
+              predicate: { type: 'prev_tool_ok', ok: true },
+            },
+            { kind: 'tool', toolName: 'lore_search' },
+            { kind: 'tool', toolName: 'knowledge_search' },
+            { kind: 'join', id: 'j' },
+            { kind: 'prose' },
+            { kind: 'end' },
+          ],
+          [
+            { id: 'a', source: 'start', target: 'branch:br' },
+            {
+              id: 'b',
+              source: 'branch:br',
+              target: 'tool:lore_search',
+              sourceHandle: 'then',
+            },
+            {
+              id: 'c',
+              source: 'branch:br',
+              target: 'tool:knowledge_search',
+              sourceHandle: 'else',
+            },
+            { id: 'd', source: 'tool:lore_search', target: 'join:j' },
+            { id: 'e', source: 'tool:knowledge_search', target: 'join:j' },
+            { id: 'f', source: 'join:j', target: 'prose' },
+            { id: 'g', source: 'prose', target: 'end' },
+          ],
+          new Map([
+            ['lore_search', 'read'],
+            ['knowledge_search', 'read'],
+          ]),
+        ),
+      /join_without_fork/,
+    )
+  })
+})

@@ -104,6 +104,11 @@ export interface RunAgentLoopOptions {
   /** 图 settle 卡死等不可恢复故障 */
   pipelineFault?: () => string | null
   /**
+   * 共享步数预算耗尽（含 fork 子 agent 已消耗的步数）。
+   * 每步 settle 后检查；为 true 且未到 end 时以 max_steps 结束。
+   */
+  isBudgetExhausted?: () => boolean
+  /**
    * 当前游标/阶段仍缺的必调工具（图 missingRequired）。
    * 模型以 stop 且无 tool_calls 结束时若非空则 nudge，禁止直接 final。
    */
@@ -206,9 +211,36 @@ export async function runAgentLoop(
       }
     }
 
-    // 图：先 settle start/node/branch，再读 offer（防漏调 settle 落在 Settling 空 offer）
+    // 图：先 settle start/node/branch/fork，再读 offer（防漏调 settle 落在 Settling 空 offer）
     if (opts.settlePending) {
       await opts.settlePending()
+    }
+    {
+      const faultAfterSettle = opts.pipelineFault?.()
+      if (faultAfterSettle) {
+        return {
+          ok: false,
+          content: lastContent,
+          reasoning: lastReasoning,
+          messages,
+          steps,
+          stopReason: 'graph_invalid',
+          errorCode: 'graph_invalid',
+          errorDetail: faultAfterSettle,
+        }
+      }
+    }
+    if (opts.isBudgetExhausted?.()) {
+      return {
+        ok: false,
+        content: lastContent,
+        reasoning: lastReasoning,
+        messages,
+        steps,
+        stopReason: 'max_steps',
+        errorCode: 'max_steps',
+        errorDetail: 'shared_step_budget_exhausted',
+      }
     }
 
     // 注意：resolveTools 返回 undefined 表示「本步不提供任何 tool」，不能用 ?? 回退到全量 tools
@@ -561,6 +593,22 @@ export async function runAgentLoop(
       })
     ) {
       userFacingContentLocked = true
+    }
+
+    {
+      const faultAfterTools = opts.pipelineFault?.()
+      if (faultAfterTools) {
+        return {
+          ok: false,
+          content: lastContent,
+          reasoning: lastReasoning,
+          messages,
+          steps,
+          stopReason: 'graph_invalid',
+          errorCode: 'graph_invalid',
+          errorDetail: faultAfterTools,
+        }
+      }
     }
 
     // 图游标到 end：勿再让模型对着 tool_result 空转（否则会臆造 init 等下一步）

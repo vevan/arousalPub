@@ -13,6 +13,8 @@ import type {
 export const AGENT_FLOW_NODE_TOOL = 'agentTool'
 export const AGENT_FLOW_NODE_PROSE = 'agentProse'
 export const AGENT_FLOW_NODE_BRANCH = 'agentBranch'
+export const AGENT_FLOW_NODE_FORK = 'agentFork'
+export const AGENT_FLOW_NODE_JOIN = 'agentJoin'
 export const AGENT_FLOW_NODE_PLUGIN = 'agentPluginNode'
 export const AGENT_FLOW_NODE_START = 'agentStart'
 export const AGENT_FLOW_NODE_END = 'agentEnd'
@@ -33,6 +35,8 @@ export function stepNodeId(step: AgentPipelineStepConfig): string {
   if (step.kind === 'end') return 'end'
   if (step.kind === 'prose') return 'prose'
   if (step.kind === 'branch') return `branch:${step.id}`
+  if (step.kind === 'fork') return `fork:${step.id}`
+  if (step.kind === 'join') return `join:${step.id}`
   if (step.kind === 'node') return `node:${step.id}`
   return `tool:${step.toolName}`
 }
@@ -90,6 +94,8 @@ export function stepsToFlowElements(
     phaseOf: (toolName: string) => 'read' | 'write' | undefined
     proseLabel: string
     branchLabel: string
+    forkLabel?: string
+    joinLabel?: string
     startLabel?: string
     endLabel?: string
     /** 画布显示标题（人机 i18n）；缺省回退 step.title / 名 */
@@ -156,6 +162,30 @@ export function stepsToFlowElements(
         deletable: true,
       }
     }
+    if (step.kind === 'fork') {
+      return {
+        id,
+        type: AGENT_FLOW_NODE_FORK,
+        position,
+        data: {
+          step,
+          label: customLabel || step.title?.trim() || opts.forkLabel || 'Fork',
+        },
+        deletable: true,
+      }
+    }
+    if (step.kind === 'join') {
+      return {
+        id,
+        type: AGENT_FLOW_NODE_JOIN,
+        position,
+        data: {
+          step,
+          label: customLabel || step.title?.trim() || opts.joinLabel || 'Join',
+        },
+        deletable: true,
+      }
+    }
     if (step.kind === 'node') {
       return {
         id,
@@ -209,8 +239,37 @@ export function stepsToFlowElements(
   return { nodes, edges: [] }
 }
 
+/** 与服务端 walkForkArmToJoin 对齐 */
+function walkForkArmLocal(
+  startId: string,
+  byId: Map<string, AgentPipelineStepConfig>,
+  outs: Map<string, AgentFlowEdgeConfig[]>,
+): { joinId: string } | { error: string } {
+  const armSteps: AgentPipelineStepConfig[] = []
+  let cur = startId
+  const seen = new Set<string>()
+  for (let guard = 0; guard < 64; guard++) {
+    if (seen.has(cur)) return { error: 'errForkArmInvalid' }
+    seen.add(cur)
+    const step = byId.get(cur)
+    if (!step) return { error: 'errEdgeEndpoint' }
+    if (step.kind === 'join') {
+      if (armSteps.length === 0) return { error: 'errForkArmEmpty' }
+      return { joinId: stepNodeId(step) }
+    }
+    if (step.kind !== 'tool' && step.kind !== 'node') {
+      return { error: 'errForkArmInvalid' }
+    }
+    armSteps.push(step)
+    const next = outs.get(cur) ?? []
+    if (next.length !== 1) return { error: 'errForkArmInvalid' }
+    cur = next[0]!.target
+  }
+  return { error: 'errForkArmInvalid' }
+}
+
 /**
- * 保存用结构校验（与服务端 validateAgentGraph 对齐）：允许 branch 双出边；
+ * 保存用结构校验（与服务端 validateAgentGraph 对齐）：允许 branch 双出边、fork 多出边；
  * 成功时带回自 start 可达节点 id，供「仅校验可达集上的未知工具」。
  */
 export function validateMainPathLocal(
@@ -245,6 +304,7 @@ export function validateMainPathLocal(
       if (outEdges.length > 2) return { error: 'errBranchTooManyOuts' }
       continue
     }
+    if (step.kind === 'fork') continue
     if (outEdges.length > 1) return { error: 'errNonBranchMultiOut' }
   }
 
@@ -272,6 +332,67 @@ export function validateMainPathLocal(
       const elseN = outEdges.filter((e) => e.sourceHandle === 'else').length
       if (thenN !== 1 || elseN !== 1) return { error: 'errBranchHandlesRequired' }
     }
+  }
+
+  const indeg = new Map<string, number>()
+  const ins = new Map<string, AgentFlowEdgeConfig[]>()
+  for (const e of edges) {
+    indeg.set(e.target, (indeg.get(e.target) ?? 0) + 1)
+    const list = ins.get(e.target) ?? []
+    list.push(e)
+    ins.set(e.target, list)
+  }
+  const joinOwnerFork = new Map<string, string>()
+  for (const id of reachable) {
+    const step = byId.get(id)
+    if (!step) continue
+    if (step.kind === 'join') {
+      if ((indeg.get(id) ?? 0) < 2) return { error: 'errJoinTooFewIns' }
+      if ((outs.get(id)?.length ?? 0) > 1) return { error: 'errJoinTooManyOuts' }
+      continue
+    }
+    if (step.kind !== 'fork') continue
+    const outEdges = outs.get(id) ?? []
+    if (outEdges.length < 2) return { error: 'errForkTooFewOuts' }
+    let sharedJoin: string | null = null
+    for (const edge of outEdges) {
+      const arm = walkForkArmLocal(edge.target, byId, outs)
+      if ('error' in arm) return { error: arm.error }
+      if (sharedJoin === null) sharedJoin = arm.joinId
+      else if (sharedJoin !== arm.joinId) return { error: 'errForkArmsJoinMismatch' }
+    }
+    if (sharedJoin) {
+      const prev = joinOwnerFork.get(sharedJoin)
+      if (prev && prev !== id) return { error: 'errJoinMultipleForks' }
+      joinOwnerFork.set(sharedJoin, id)
+    }
+  }
+  for (const [joinId, forkId] of joinOwnerFork) {
+    for (const ie of ins.get(joinId) ?? []) {
+      let cur = ie.source
+      const seen = new Set<string>()
+      let ok = false
+      for (let g = 0; g < 64; g++) {
+        if (seen.has(cur)) break
+        seen.add(cur)
+        if (cur === forkId) {
+          ok = true
+          break
+        }
+        const s = byId.get(cur)
+        if (!s || s.kind === 'branch' || s.kind === 'join' || s.kind === 'start') {
+          break
+        }
+        const preds = ins.get(cur) ?? []
+        if (preds.length !== 1) break
+        cur = preds[0]!.source
+      }
+      if (!ok) return { error: 'errJoinPredNotFromFork' }
+    }
+  }
+  for (const id of reachable) {
+    if (byId.get(id)?.kind !== 'join') continue
+    if (!joinOwnerFork.has(id)) return { error: 'errJoinWithoutFork' }
   }
 
   const color = new Map<string, 0 | 1 | 2>()

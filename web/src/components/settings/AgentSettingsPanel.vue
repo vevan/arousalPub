@@ -107,6 +107,12 @@ const showBranchPalette = computed(() =>
   matchQ('branch', t('settings.agent.branchNode')) ||
   matchQ(t('settings.agent.branchNode')),
 )
+const showForkPalette = computed(() =>
+  matchQ('fork', t('settings.agent.forkNode')) ||
+  matchQ('join', t('settings.agent.joinNode')) ||
+  matchQ(t('settings.agent.forkNode')) ||
+  matchQ(t('settings.agent.joinNode')),
+)
 
 function syncLocalFromStore() {
   localSteps.value = cloneSteps(effectiveSteps.value)
@@ -231,6 +237,16 @@ function labelOf(step: AgentPipelineStepConfig): string {
     }
     return t('settings.agent.branchNode')
   }
+  if (step.kind === 'fork') {
+    const custom = step.title?.trim()
+    if (custom) return custom
+    return t('settings.agent.forkNode')
+  }
+  if (step.kind === 'join') {
+    const custom = step.title?.trim()
+    if (custom) return custom
+    return t('settings.agent.joinNode')
+  }
   if (step.kind === 'tool') {
     const entry = tools.value.find((x) => x.name === step.toolName)
     const ui = entry ? resolveToolUiTitle(entry) : step.toolName
@@ -273,6 +289,8 @@ function uiDescriptionOf(step: AgentPipelineStepConfig): string {
   if (step.kind === 'start') return t('settings.agent.startNodeHint')
   if (step.kind === 'end') return t('settings.agent.endNodeHint')
   if (step.kind === 'branch') return t('settings.agent.branchNodeHint')
+  if (step.kind === 'fork') return t('settings.agent.forkNodeHint')
+  if (step.kind === 'join') return t('settings.agent.joinNodeHint')
   return ''
 }
 
@@ -289,6 +307,8 @@ function validateLocal(
   if (steps.length === 0) return null
   const seenTools = new Set<string>()
   const seenBranch = new Set<string>()
+  const seenFork = new Set<string>()
+  const seenJoin = new Set<string>()
   const seenNodeIds = new Set<string>()
   for (const s of steps) {
     if (s.kind === 'tool') {
@@ -297,6 +317,12 @@ function validateLocal(
     } else if (s.kind === 'branch') {
       if (seenBranch.has(s.id)) return t('settings.agent.errDuplicateBranch')
       seenBranch.add(s.id)
+    } else if (s.kind === 'fork') {
+      if (seenFork.has(s.id)) return t('settings.agent.errDuplicateFork')
+      seenFork.add(s.id)
+    } else if (s.kind === 'join') {
+      if (seenJoin.has(s.id)) return t('settings.agent.errDuplicateJoin')
+      seenJoin.add(s.id)
     } else if (s.kind === 'node') {
       if (seenNodeIds.has(s.id)) return t('settings.agent.errDuplicateNodeId')
       seenNodeIds.add(s.id)
@@ -397,6 +423,38 @@ function addBranchNode() {
     id,
     predicate: { type: 'prev_node_ok', ok: true },
   }
+  const next = [...localSteps.value, step]
+  const positions = placeStep(step)
+  localSteps.value = next
+  localPositions.value = positions
+  stepsDirty.value = true
+  void persistGraph({
+    steps: next,
+    edges: localEdges.value,
+    positions,
+  })
+}
+
+function addForkNode() {
+  ensureSkeleton()
+  const id = `fk_${Date.now().toString(36)}`
+  const step: AgentPipelineStepConfig = { kind: 'fork', id }
+  const next = [...localSteps.value, step]
+  const positions = placeStep(step)
+  localSteps.value = next
+  localPositions.value = positions
+  stepsDirty.value = true
+  void persistGraph({
+    steps: next,
+    edges: localEdges.value,
+    positions,
+  })
+}
+
+function addJoinNode() {
+  ensureSkeleton()
+  const id = `jn_${Date.now().toString(36)}`
+  const step: AgentPipelineStepConfig = { kind: 'join', id, wait: 'all' }
   const next = [...localSteps.value, step]
   const positions = placeStep(step)
   localSteps.value = next
@@ -771,6 +829,36 @@ function resetToDefaultPipeline() {
                         />
                       </template>
                     </v-list-item>
+                    <v-list-item v-if="showForkPalette">
+                      <v-list-item-title>
+                        {{ $t('settings.agent.forkNode') }}
+                      </v-list-item-title>
+                      <v-list-item-subtitle>fan-out</v-list-item-subtitle>
+                      <template #append>
+                        <v-btn
+                          icon="mdi-plus"
+                          size="small"
+                          variant="text"
+                          :disabled="saving"
+                          @click="addForkNode"
+                        />
+                      </template>
+                    </v-list-item>
+                    <v-list-item v-if="showForkPalette">
+                      <v-list-item-title>
+                        {{ $t('settings.agent.joinNode') }}
+                      </v-list-item-title>
+                      <v-list-item-subtitle>fan-in</v-list-item-subtitle>
+                      <template #append>
+                        <v-btn
+                          icon="mdi-plus"
+                          size="small"
+                          variant="text"
+                          :disabled="saving"
+                          @click="addJoinNode"
+                        />
+                      </template>
+                    </v-list-item>
                     <v-list-item disabled>
                       <v-list-item-title>
                         {{ $t('settings.agent.controlComingSoon') }}
@@ -882,9 +970,13 @@ function resetToDefaultPipeline() {
               ? $t('settings.agent.editProse')
               : editDraft.kind === 'branch'
                 ? $t('settings.agent.editBranch')
-                : editDraft.kind === 'node'
-                  ? $t('settings.agent.editPluginNode')
-                  : $t('settings.agent.editTool')
+                : editDraft.kind === 'fork'
+                  ? $t('settings.agent.editFork')
+                  : editDraft.kind === 'join'
+                    ? $t('settings.agent.editJoin')
+                    : editDraft.kind === 'node'
+                      ? $t('settings.agent.editPluginNode')
+                      : $t('settings.agent.editTool')
           }}
         </v-card-title>
         <v-card-text>
@@ -1045,6 +1137,63 @@ function resetToDefaultPipeline() {
               :label="$t('settings.agent.predCodeEquals')"
               :hint="$t('settings.agent.predCodeHint')"
               persistent-hint
+              class="mb-2"
+            />
+          </template>
+          <template v-else-if="editDraft.kind === 'fork'">
+            <p
+              v-if="editCatalogDescription"
+              class="text-caption text-medium-emphasis mb-3"
+            >
+              {{ editCatalogDescription }}
+            </p>
+            <v-text-field
+              v-model="editDraft.title"
+              density="compact"
+              :label="$t('settings.agent.fieldTitle')"
+              class="mb-2"
+            />
+            <v-text-field
+              :model-value="
+                typeof editDraft.maxStepsPerArm === 'number'
+                  ? editDraft.maxStepsPerArm
+                  : ''
+              "
+              type="number"
+              min="1"
+              max="32"
+              density="compact"
+              clearable
+              :label="$t('settings.agent.fieldMaxStepsPerArm')"
+              :hint="$t('settings.agent.fieldMaxStepsPerArmHint')"
+              persistent-hint
+              class="mb-2"
+              @update:model-value="
+                (v) => {
+                  if (!editDraft || editDraft.kind !== 'fork') return
+                  if (v === '' || v === null || v === undefined) {
+                    delete editDraft.maxStepsPerArm
+                  } else {
+                    const n = Number(v)
+                    editDraft.maxStepsPerArm = Number.isFinite(n)
+                      ? Math.min(32, Math.max(1, Math.floor(n)))
+                      : undefined
+                  }
+                }
+              "
+            />
+          </template>
+          <template v-else-if="editDraft.kind === 'join'">
+            <p
+              v-if="editCatalogDescription"
+              class="text-caption text-medium-emphasis mb-3"
+            >
+              {{ editCatalogDescription }}
+            </p>
+            <v-text-field
+              v-model="editDraft.title"
+              density="compact"
+              :label="$t('settings.agent.fieldTitle')"
               class="mb-2"
             />
           </template>

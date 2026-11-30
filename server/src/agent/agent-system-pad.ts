@@ -155,6 +155,7 @@ export function buildAgentToolsSystemPadFromGraph(
     if (step.kind === 'tool') toolLines.push(`- ${step.toolName}`)
   }
   const branchCount = steps.filter((s) => s.kind === 'branch').length
+  const forkCount = steps.filter((s) => s.kind === 'fork').length
   const uniqueTools = [...new Set(toolLines)]
 
   const lines: string[] = [
@@ -162,6 +163,7 @@ export function buildAgentToolsSystemPadFromGraph(
     'Automatic lore/memory/knowledge injection is OFF for this turn.',
     'This turn uses a GRAPH pipeline (nodes + directed edges). The host advances a cursor one node at a time.',
     'Branch (if/else) outs are mutually exclusive: exactly one arm runs. Never treat alternate arms as sequential steps.',
+    'Fork/join runs parallel sub-agent arms; the host injects their results after join. Do not re-call arm tools unless offered again.',
     'Trust ONLY: (1) the step instruction the host injects immediately before this model call; (2) the tools currently offered (may be none).',
     'Do NOT invent upcoming tools from any catalog overview. After the offered write/tool for the current cursor succeeds, wait for the host—do not call sibling branch tools.',
   ]
@@ -173,6 +175,11 @@ export function buildAgentToolsSystemPadFromGraph(
   if (branchCount > 0) {
     lines.push(
       `This graph has ${branchCount} condition node(s); alternate tools on different arms are NOT all required.`,
+    )
+  }
+  if (forkCount > 0) {
+    lines.push(
+      `This graph has ${forkCount} fork node(s); parallel arm tools are executed by sub-agents, not as a sequential main-cursor list.`,
     )
   }
   if (uniqueTools.length > 0) {

@@ -35,6 +35,18 @@
   min-width: 10.5rem;
 }
 
+.agent-flow-node--fork,
+.agent-flow-node--join {
+  border-color: rgba(var(--v-theme-info), 0.55);
+  border-left-width: 3px;
+  background: rgba(var(--v-theme-info), 0.08);
+  min-width: 9.5rem;
+}
+
+.agent-flow-node__ports--center {
+  justify-content: center;
+}
+
 .agent-flow-node--plugin {
   border-color: rgba(var(--v-theme-success), 0.7);
   border-left-width: 3px;

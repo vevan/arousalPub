@@ -13,7 +13,10 @@ import { runAgentLoop } from './agent-loop.js'
 import { accumulateAssistantTurnFromSse } from './accumulate-assistant-from-sse.js'
 import type { AssistantSseDelta } from './accumulate-assistant-from-sse.js'
 import { extractAssistantModelTurn } from './extract-assistant-turn.js'
-import type { AgentLoopProgressEvent } from './agent-loop.js'
+import type {
+  AgentLoopCompleteFn,
+  AgentLoopProgressEvent,
+} from './agent-loop.js'
 import {
   formatAssistantContentDeltaSse,
   formatAssistantReasoningSse,
@@ -26,9 +29,20 @@ import {
 } from './agent-pipeline-runtime.js'
 import { createAgentGraphRuntime } from './agent-graph-runtime.js'
 import {
+  formatForkJoinArmResultsUserMessage,
+  runSubAgentArmsParallel,
+} from './agent-subagent-run.js'
+import {
   prependAgentToolsSystemPadFromGraph,
   prependAgentToolsSystemPadFromPolicy,
 } from './agent-system-pad.js'
+import {
+  AGENT_MAX_STEPS_DEFAULT,
+  clampAgentMaxSteps,
+  type AgentMessage,
+  type AgentLoopResult,
+  type AgentToolDefinition,
+} from './types.js'
 import {
   collectAgentToolDefinitions,
   collectAgentToolMaxCallsPerTurn,
@@ -44,13 +58,13 @@ import {
 import { resolveToolMaxCallsPerTurn } from './agent-tool-budget.js'
 import { readAgentSettingsDocument } from './agent-settings-file.js'
 import {
+  needsAgentForkDispatch,
   needsAgentGraphRuntime,
   needsAgentNodeDispatch,
   validateAgentGraph,
 } from './agent-graph.js'
 import { buildPolicyFromEffectiveSteps } from './agent-effective.js'
 import { collectAgentToolCatalog, catalogPhaseByTool } from './agent-tools-catalog.js'
-import type { AgentMessage, AgentLoopResult, AgentToolDefinition } from './types.js'
 
 export function chatMessagesToAgentMessages(messages: ChatMessage[]): AgentMessage[] {
   return messages.map((m) => ({
@@ -231,9 +245,24 @@ export async function runChatAgentLoop(
     params.tools ?? (await collectAgentToolDefinitions(params.userId))
   const toolNames = tools.map((t) => t.function.name)
   const conversationId = params.conversationId?.trim() ?? ''
+  /** 可变：fork 臂成功调用的检索从必调列表剔除（父 loop steps 不含子臂痕迹） */
   const requiredSearchToolNames = conversationId
-    ? await resolveRequiredCoreSearchToolNames(conversationId)
+    ? [...(await resolveRequiredCoreSearchToolNames(conversationId))]
     : []
+
+  const absorbForkToolSuccesses = (
+    results: import('./agent-subagent-types.js').SubAgentArmResult[],
+  ): void => {
+    for (const r of results) {
+      for (const t of r.toolSummaries) {
+        if (!t.ok) continue
+        const name = t.name.trim()
+        if (!name) continue
+        const idx = requiredSearchToolNames.indexOf(name)
+        if (idx >= 0) requiredSearchToolNames.splice(idx, 1)
+      }
+    }
+  }
 
   // 注入 tools 的测试路径不加载插件目录（无用户上下文）
   const maxCallsByTool = params.tools
@@ -308,6 +337,8 @@ export async function runChatAgentLoop(
   }))
   let policy
   let runtime: AgentPipelineRuntime
+  type GraphRuntimeExtras = ReturnType<typeof createAgentGraphRuntime>
+  let graphRuntime: GraphRuntimeExtras | null = null
   const graphEdges = agentSettings.edges ?? []
   const useGraphRuntime =
     agentSettings.steps.length > 0 &&
@@ -320,6 +351,31 @@ export async function runChatAgentLoop(
     params.regenerateTurnOrdinal >= 0
       ? Math.round(params.regenerateTurnOrdinal)
       : undefined
+
+  const parentMaxSteps = clampAgentMaxSteps(
+    params.maxSteps ?? AGENT_MAX_STEPS_DEFAULT,
+  )
+  /** fork 闭包：在 upstream / seeded 就绪后填充 */
+  const forkLive: {
+    complete: AgentLoopCompleteFn | null
+    getMessages: () => AgentMessage[]
+    executeTool:
+      | ((
+          name: string,
+          argsJson: string,
+          signal: AbortSignal | undefined,
+        ) => Promise<
+          | { ok: true; content: string }
+          | { ok: false; code: string; detail?: string }
+        >)
+      | undefined
+    signal: AbortSignal | undefined
+  } = {
+    complete: null,
+    getMessages: () => [],
+    executeTool: undefined,
+    signal: params.signal,
+  }
 
   try {
     if (agentSettings.steps.length === 0) {
@@ -338,7 +394,11 @@ export async function runChatAgentLoop(
           agentSettings.steps,
           graphEdges,
         )
-        if (needsNode && !conversationId) {
+        const needsFork = needsAgentForkDispatch(
+          agentSettings.steps,
+          graphEdges,
+        )
+        if ((needsNode || needsFork) && !conversationId) {
           return {
             ok: false,
             content: '',
@@ -346,36 +406,69 @@ export async function runChatAgentLoop(
             steps: [],
             stopReason: 'graph_invalid',
             errorCode: 'graph_invalid',
-            errorDetail: 'graph_node_requires_conversation',
+            errorDetail: needsFork
+              ? 'graph_fork_requires_conversation'
+              : 'graph_node_requires_conversation',
             toolsOffered: toolNames,
           }
         }
         const convId = conversationId
-        runtime = createAgentGraphRuntime({
+        const runNode = async (
+          step: Extract<
+            (typeof agentSettings.steps)[number],
+            { kind: 'node' }
+          >,
+        ) => {
+          if (!convId) {
+            return {
+              ok: false as const,
+              code: 'graph_node_requires_conversation',
+            }
+          }
+          return dispatchAgentNodeCall({
+            pluginId: step.pluginId,
+            type: step.type,
+            conversationId: convId,
+            userId: params.userId,
+            agentRunId,
+            ...(regenOrd !== undefined
+              ? { baselineTurnOrdinalExclusive: regenOrd }
+              : {}),
+          })
+        }
+        graphRuntime = createAgentGraphRuntime({
           steps: agentSettings.steps,
           edges: graphEdges,
           toolDefinitions: tools,
           toolMeta,
           defaultsByTool: maxCallsByTool,
-          runNode: async (step) => {
-            if (!convId) {
-              return {
-                ok: false as const,
-                code: 'graph_node_requires_conversation',
-              }
+          parentMaxSteps,
+          runNode,
+          runParallelArms: async (spec) => {
+            if (!forkLive.complete) {
+              return { ok: false as const, code: 'fork_runner_missing' }
             }
-            return dispatchAgentNodeCall({
-              pluginId: step.pluginId,
-              type: step.type,
-              conversationId: convId,
-              userId: params.userId,
-              agentRunId,
-              ...(regenOrd !== undefined
-                ? { baselineTurnOrdinalExclusive: regenOrd }
-                : {}),
+            const remaining =
+              graphRuntime?.parentStepsRemaining() ?? parentMaxSteps
+            return runSubAgentArmsParallel({
+              arms: spec.arms,
+              maxStepsPerArm: spec.maxStepsPerArm,
+              parentStepsRemaining: remaining,
+              signal: forkLive.signal,
+              toolDefinitions: tools,
+              toolMeta,
+              complete: forkLive.complete,
+              executeTool: forkLive.executeTool,
+              runNode,
+              baseMessages: forkLive.getMessages(),
+              onProgress: (ev) => {
+                params.onActivity?.()
+                params.onProgress?.(ev)
+              },
             })
           },
         })
+        runtime = graphRuntime
         policy = runtime.policy
       } else {
         policy = buildPolicyFromEffectiveSteps(
@@ -431,6 +524,27 @@ export async function runChatAgentLoop(
       )
     : prependAgentToolsSystemPadFromPolicy(baseMessages, policy, toolNames)
 
+  forkLive.complete = upstreamComplete
+  forkLive.getMessages = () => seeded
+  forkLive.signal = params.signal
+  forkLive.executeTool = conversationId
+    ? async (name, argsJson, signal) => {
+        params.onActivity?.()
+        return dispatchAgentToolCall({
+          name,
+          argsJson,
+          conversationId,
+          signal,
+          userId: params.userId,
+          searchContext: params.searchContext,
+          agentRunId,
+          ...(regenOrd !== undefined
+            ? { baselineTurnOrdinalExclusive: regenOrd }
+            : {}),
+        })
+      }
+    : undefined
+
   await runtime.settlePending()
   const settleFault0 = runtime.settleFault?.()
   if (settleFault0) {
@@ -445,6 +559,17 @@ export async function runChatAgentLoop(
       toolsOffered: toolNames,
     }
   }
+  // 初始 settle 可能已跑完 fork：注入汇合结果
+  if (graphRuntime) {
+    const earlyFork = graphRuntime.drainForkJoinResults()
+    if (earlyFork?.length) {
+      absorbForkToolSuccesses(earlyFork)
+      seeded.push({
+        role: 'user',
+        content: formatForkJoinArmResultsUserMessage(earlyFork),
+      })
+    }
+  }
 
   const result = await runAgentLoop({
     messages: seeded,
@@ -453,6 +578,15 @@ export async function runChatAgentLoop(
     resolveToolChoice: () => runtime.toolChoice(),
     settlePending: async () => {
       await runtime.settlePending()
+      // fork 可能在 tool 成功后的 settle 完成：立刻注入，勿等到下一步 prepare
+      const forkResults = graphRuntime?.drainForkJoinResults()
+      if (forkResults?.length) {
+        absorbForkToolSuccesses(forkResults)
+        forkLive.getMessages().push({
+          role: 'user',
+          content: formatForkJoinArmResultsUserMessage(forkResults),
+        })
+      }
     },
     pipelineFault: useGraphRuntime
       ? () => runtime.settleFault?.() ?? null
@@ -465,6 +599,15 @@ export async function runChatAgentLoop(
           runtime.currentStage().id === 'end' && !runtime.settleFault?.()
       : undefined,
     prepareStepMessages: ({ messages }) => {
+      forkLive.getMessages = () => messages
+      const forkResults = graphRuntime?.drainForkJoinResults()
+      if (forkResults?.length) {
+        absorbForkToolSuccesses(forkResults)
+        messages.push({
+          role: 'user',
+          content: formatForkJoinArmResultsUserMessage(forkResults),
+        })
+      }
       const fault = runtime.settleFault?.()
       if (fault) {
         messages.push({
@@ -480,10 +623,16 @@ export async function runChatAgentLoop(
         content: instruction,
       })
     },
-    maxSteps: params.maxSteps,
+    maxSteps: parentMaxSteps,
+    isBudgetExhausted: graphRuntime
+      ? () => graphRuntime!.isSharedBudgetExhausted()
+      : undefined,
     signal: params.signal,
     onProgress: (ev) => {
       if (ev.type === 'prose_committed') runtime.onProseCommitted()
+      if (ev.type === 'step_start') {
+        graphRuntime?.noteParentStepConsumed(1)
+      }
       params.onActivity?.()
       params.onProgress?.(ev)
     },

@@ -195,6 +195,66 @@ function parseBranchStep(raw: unknown, index: number): AgentPipelineStepConfig {
   return step
 }
 
+function parseForkStep(raw: unknown, index: number): AgentPipelineStepConfig {
+  if (!raw || typeof raw !== 'object') {
+    throw new AgentSettingsValidationError(`step_${index}_invalid`)
+  }
+  const o = raw as Record<string, unknown>
+  if (o.kind !== 'fork') {
+    throw new AgentSettingsValidationError(`step_${index}_kind_invalid`)
+  }
+  const id = typeof o.id === 'string' ? o.id.trim() : ''
+  if (!id) {
+    throw new AgentSettingsValidationError(`step_${index}_fork_id_required`)
+  }
+  const step: Extract<AgentPipelineStepConfig, { kind: 'fork' }> = {
+    kind: 'fork',
+    id,
+  }
+  if (typeof o.title === 'string') {
+    step.title = o.title.trim().slice(0, 120)
+  }
+  if (o.maxStepsPerArm !== undefined) {
+    if (
+      typeof o.maxStepsPerArm !== 'number' ||
+      !Number.isFinite(o.maxStepsPerArm) ||
+      o.maxStepsPerArm < 1
+    ) {
+      throw new AgentSettingsValidationError(`step_${index}_fork_max_steps_invalid`)
+    }
+    step.maxStepsPerArm = Math.min(32, Math.floor(o.maxStepsPerArm))
+  }
+  return step
+}
+
+function parseJoinStep(raw: unknown, index: number): AgentPipelineStepConfig {
+  if (!raw || typeof raw !== 'object') {
+    throw new AgentSettingsValidationError(`step_${index}_invalid`)
+  }
+  const o = raw as Record<string, unknown>
+  if (o.kind !== 'join') {
+    throw new AgentSettingsValidationError(`step_${index}_kind_invalid`)
+  }
+  const id = typeof o.id === 'string' ? o.id.trim() : ''
+  if (!id) {
+    throw new AgentSettingsValidationError(`step_${index}_join_id_required`)
+  }
+  const step: Extract<AgentPipelineStepConfig, { kind: 'join' }> = {
+    kind: 'join',
+    id,
+  }
+  if (typeof o.title === 'string') {
+    step.title = o.title.trim().slice(0, 120)
+  }
+  if (o.wait !== undefined) {
+    if (o.wait !== 'all') {
+      throw new AgentSettingsValidationError(`step_${index}_join_wait_invalid`)
+    }
+    step.wait = 'all'
+  }
+  return step
+}
+
 const NODE_TYPE_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
 
@@ -328,6 +388,8 @@ export function parseAgentSettingsDocument(
     if (kind === 'prose') return parseProseStep(item, i)
     if (kind === 'tool') return parseToolStep(item, i)
     if (kind === 'branch') return parseBranchStep(item, i)
+    if (kind === 'fork') return parseForkStep(item, i)
+    if (kind === 'join') return parseJoinStep(item, i)
     if (kind === 'node') return parsePluginNodeStep(item, i)
     throw new AgentSettingsValidationError(`step_${i}_kind_invalid`)
   })

@@ -41,6 +41,22 @@ export type AgentPipelineStepConfig =
       predicate?: AgentBranchPredicate
     }
   | {
+      /** 并行扇出（DOC/53 G6）；出边各跑独立子 agent loop */
+      kind: 'fork'
+      id: string
+      title?: string
+      /** 每臂独立 maxSteps；省略 = 运行时默认 */
+      maxStepsPerArm?: number
+    }
+  | {
+      /** 并行汇合；等全部前驱臂完成 */
+      kind: 'join'
+      id: string
+      title?: string
+      /** v1 仅 all */
+      wait?: 'all'
+    }
+  | {
       /** 插件 manifest.nodeTypes · 本地 runNode，非 LLM tool */
       kind: 'node'
       id: string

@@ -493,7 +493,7 @@ export function createAgentGraphRuntime(opts: {
           lastNodeOk: pred.lastNodeOk,
         }
         const child = createAgentGraphRuntime({
-          steps: tpl.steps,
+          steps: tpl.nodes,
           edges: tpl.edges ?? [],
           toolDefinitions: opts.toolDefinitions,
           toolMeta: opts.toolMeta,

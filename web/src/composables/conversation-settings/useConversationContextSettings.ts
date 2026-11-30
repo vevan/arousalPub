@@ -114,6 +114,15 @@ export type ConversationContextSettingsProps = {
   /** Agent 模式：`on` | `off`（DOC/53） */
   /** null/缺省 = 继承全局 */
   initialAgentMode?: 'off' | 'on' | null
+  /** 会话 Agent 图覆盖；null/缺省 = 继承全局 */
+  initialAgentGraph?: {
+    root: {
+      nodes: unknown[]
+      edges: unknown[]
+      positions?: Record<string, { x: number; y: number }>
+    }
+    templates?: unknown[]
+  } | null
 }
 
 export type ConversationContextSettingsEmit = {
@@ -426,7 +435,9 @@ const isSaving = computed(
     savingAuthorsNote.value ||
     savingDefaultAuthorsNote.value ||
     savingApiSettings.value ||
-    savingPluginSettings.value,
+    savingPluginSettings.value ||
+    savingAgentMode.value ||
+    savingAgentGraph.value,
 )
 
 function open(section?: SettingsSection): void {
@@ -714,6 +725,17 @@ const agentModeOn = ref(false)
 const agentModeOverridden = ref(false)
 const savingAgentMode = ref(false)
 const globalAgentModeOn = ref(false)
+const agentGraphOverridden = ref(false)
+const savingAgentGraph = ref(false)
+const agentGraphDialogOpen = ref(false)
+const sessionAgentGraph = ref<{
+  root: {
+    nodes: unknown[]
+    edges: unknown[]
+    positions?: Record<string, { x: number; y: number }>
+  }
+  templates?: unknown[]
+} | null>(null)
 
 async function refreshGlobalAgentMode(): Promise<void> {
   try {
@@ -734,6 +756,17 @@ function syncAgentModeFromProps(): void {
   } else {
     agentModeOverridden.value = false
     agentModeOn.value = globalAgentModeOn.value
+  }
+}
+
+function syncAgentGraphFromProps(): void {
+  const raw = props.initialAgentGraph
+  if (raw && typeof raw === 'object' && raw.root) {
+    agentGraphOverridden.value = true
+    sessionAgentGraph.value = raw
+  } else {
+    agentGraphOverridden.value = false
+    sessionAgentGraph.value = null
   }
 }
 
@@ -770,9 +803,92 @@ async function onAgentModeRestoreGlobal() {
   }
 }
 
+async function onAgentGraphCustomize() {
+  savingAgentGraph.value = true
+  errorText.value = ''
+  try {
+    const res = await apiFetch('/api/agent-settings')
+    if (!res.ok) {
+      throw new Error(t('chat.convSettings.saveFailed'))
+    }
+    const data = (await res.json()) as {
+      effectiveNodes?: unknown[]
+      effectiveEdges?: unknown[]
+      effectivePositions?: Record<string, { x: number; y: number }>
+      graph?: { templates?: unknown[] }
+    }
+    const payload = {
+      root: {
+        nodes: data.effectiveNodes ?? [],
+        edges: data.effectiveEdges ?? [],
+        ...(data.effectivePositions
+          ? { positions: data.effectivePositions }
+          : {}),
+      },
+      ...(data.graph?.templates
+        ? { templates: data.graph.templates }
+        : {}),
+    }
+    await patchConversation({ agentGraph: payload })
+    agentGraphOverridden.value = true
+    sessionAgentGraph.value = payload
+    agentGraphDialogOpen.value = true
+  } catch (e) {
+    errorText.value =
+      e instanceof Error ? e.message : t('chat.convSettings.saveFailed')
+  } finally {
+    savingAgentGraph.value = false
+  }
+}
+
+async function onAgentGraphRestoreGlobal() {
+  savingAgentGraph.value = true
+  errorText.value = ''
+  try {
+    await patchConversation({ agentGraph: null })
+    agentGraphOverridden.value = false
+    sessionAgentGraph.value = null
+    agentGraphDialogOpen.value = false
+  } catch (e) {
+    errorText.value =
+      e instanceof Error ? e.message : t('chat.convSettings.saveFailed')
+  } finally {
+    savingAgentGraph.value = false
+  }
+}
+
+async function onAgentGraphSave(payload: {
+  root: {
+    nodes: unknown[]
+    edges: unknown[]
+    positions?: Record<string, { x: number; y: number }>
+  }
+  templates?: unknown[]
+}) {
+  savingAgentGraph.value = true
+  errorText.value = ''
+  try {
+    await patchConversation({ agentGraph: payload })
+    agentGraphOverridden.value = true
+    sessionAgentGraph.value = payload
+    agentGraphDialogOpen.value = false
+  } catch (e) {
+    errorText.value =
+      e instanceof Error ? e.message : t('chat.convSettings.saveFailed')
+  } finally {
+    savingAgentGraph.value = false
+  }
+}
+
+function onAgentGraphEditOpen() {
+  if (!agentGraphOverridden.value || !sessionAgentGraph.value) return
+  agentGraphDialogOpen.value = true
+}
+
 function syncFromProps() {
   errorText.value = ''
   syncAgentModeFromProps()
+  syncAgentGraphFromProps()
   presetModel.value = propsPresetTarget() ?? INHERIT_VALUE
   characterModel.value = [...props.initialCharacterIds]
   userCharacterModel.value = propsUserCharacterId()
@@ -883,6 +999,8 @@ watch(
     conversationApi.chatBinding,
     props.initialEmbeddingApiUseGlobal,
     props.initialEmbeddingApiSettings,
+    props.initialAgentMode,
+    props.initialAgentGraph,
   ],
   () => syncFromProps(),
   { deep: true },
@@ -1883,6 +2001,14 @@ async function patchConversation(body: Record<string, unknown>) {
     onBgmFileId,
     agentModeOn,
     agentModeOverridden,
+    agentGraphOverridden,
+    savingAgentGraph,
+    agentGraphDialogOpen,
+    sessionAgentGraph,
+    onAgentGraphCustomize,
+    onAgentGraphRestoreGlobal,
+    onAgentGraphSave,
+    onAgentGraphEditOpen,
     savingAgentMode,
     onAgentModeToggle,
     onAgentModeRestoreGlobal,

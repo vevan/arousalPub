@@ -1,6 +1,6 @@
 /**
- * 全局 Agent 设置单文档（DOC/53 §16.9 / §17）。
- * 非多预设；会话稀疏覆盖同形字段。
+ * 全局 Agent 设置 + GraphDocument（DOC/53 §17 G1）。
+ * 设置与图分文件：agent-settings.json / agent-graph.json。
  */
 
 import type { PipelineAdvanceWhen, PipelineToolChoice } from './agent-pipeline-policy.js'
@@ -8,6 +8,7 @@ import type { AgentMode } from './agent-mode.js'
 import type { AgentToolPhase } from './agent-prose-phase.js'
 
 export const AGENT_SETTINGS_SCHEMA_VERSION = 1 as const
+export const AGENT_GRAPH_SCHEMA_VERSION = 1 as const
 
 /** if/else 谓词（generic · DOC/53 §17.10） */
 export type AgentBranchPredicate =
@@ -15,7 +16,7 @@ export type AgentBranchPredicate =
   | { type: 'prev_tool_code'; equals: string }
   | { type: 'prev_node_ok'; ok: boolean }
 
-/** 图节点（用户可编排；数组仅为序列化容器，下标≠执行序 · DOC/53 §17.11） */
+/** 图节点（袋内元素；下标≠执行序 · DOC/53 §17.11） */
 export type AgentPipelineStepConfig =
   | { kind: 'start' }
   | { kind: 'end' }
@@ -80,7 +81,7 @@ export type AgentFlowEdgeConfig = {
   targetHandle?: string | null
 }
 
-/** 画布节点坐标（键 = step 节点 id）；自由布局 */
+/** 画布节点坐标（键 = 节点 id）；自由布局 */
 export type AgentFlowPositions = Record<string, { x: number; y: number }>
 
 /**
@@ -90,22 +91,36 @@ export type AgentFlowPositions = Record<string, { x: number; y: number }>
 export type AgentGraphTemplate = {
   id: string
   title?: string
-  steps: AgentPipelineStepConfig[]
+  nodes: AgentPipelineStepConfig[]
   edges: AgentFlowEdgeConfig[]
   positions?: AgentFlowPositions
 }
 
+/** 主图根（DOC/53 §17.2 root） */
+export type AgentGraphRoot = {
+  nodes: AgentPipelineStepConfig[]
+  edges: AgentFlowEdgeConfig[]
+  positions?: AgentFlowPositions
+}
+
+/**
+ * 独立图文档 · data/{userId}/agent-graph.json（DOC/53 G1）。
+ * 缺文件 = 空图 → 出站用最小种子。
+ */
+export type AgentGraphDocument = {
+  schemaVersion: typeof AGENT_GRAPH_SCHEMA_VERSION
+  root: AgentGraphRoot
+  templates?: AgentGraphTemplate[]
+  updatedAt?: string
+}
+
+/**
+ * 全局 Agent 开关 · data/{userId}/agent-settings.json（G1 瘦身）。
+ * 图字段不在此文件；旧盘上的 steps/edges 等一律忽略。
+ */
 export type AgentSettingsDocument = {
   schemaVersion: typeof AGENT_SETTINGS_SCHEMA_VERSION
   agentMode: AgentMode
-  /** 节点袋；空 = 出站用最小种子 start→prose→end（非旧多工具默认链） */
-  steps: AgentPipelineStepConfig[]
-  /** 有向边 = 执行顺序与可达性真相 */
-  edges?: AgentFlowEdgeConfig[]
-  /** 自由布局坐标 */
-  positions?: AgentFlowPositions
-  /** 子图模板库（composite 引用） */
-  templates?: AgentGraphTemplate[]
   updatedAt?: string
 }
 
@@ -137,7 +152,12 @@ export function emptyAgentSettingsDocument(): AgentSettingsDocument {
   return {
     schemaVersion: AGENT_SETTINGS_SCHEMA_VERSION,
     agentMode: 'off',
-    steps: [],
   }
 }
 
+export function emptyAgentGraphDocument(): AgentGraphDocument {
+  return {
+    schemaVersion: AGENT_GRAPH_SCHEMA_VERSION,
+    root: { nodes: [], edges: [] },
+  }
+}

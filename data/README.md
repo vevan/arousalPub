@@ -51,6 +51,8 @@ data/
 | `lorebooks/` | Lorebooks (`index.json` + per-book JSON) |
 | `files/` | User file library (`index.json` + `{fileId}/meta.json` + `{fileId}/content`; `DOC/devNotes/20`, `DOC/devNotes/03` §17) |
 | `knowledgeBases/` | Document RAG libraries (`index.json` + `{kbId}.json` + `{kbId}/chunks.json`; Lance under `memory/knowledge/`; `DOC/devNotes/46`) |
+| `agent-settings.json` | Agent mode switch (`agentMode` only; `DOC/devNotes/53` G1) |
+| `agent-graph.json` | Agent graph (`root.nodes/edges` + `templates`; `DOC/devNotes/53` G1) |
 | `api-settings.json`, `api-keys.json` | API presets & key aliases (inline keys on disk as **`apiKeyEnc` / `keyEnc`**; `DOC/devNotes/25` §15) |
 | `user-preferences.json` | Global prefs (embedding **`apiKeyEnc`**, **`hybridFts`**, default authors’ note, budget trim, …; `DOC/devNotes/03` §14.4.3) |
 | `memory/` | Lance indexes (**derived**, rebuildable; prefer ignoring in Syncthing; `DOC/devNotes/03` §14.5) — turns under `memory/conversations/`, knowledge under `memory/knowledge/` |

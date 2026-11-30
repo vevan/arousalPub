@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import type {
   AgentFlowEdgeConfig,
   AgentFlowPositions,
+  AgentGraphDocument,
   AgentGraphTemplate,
   AgentMode,
   AgentNodeCatalogEntry,
@@ -19,6 +20,7 @@ export const useAgentSettingsStore = defineStore('agent-settings', () => {
   const saving = ref(false)
   const errorText = ref('')
   const settings = ref<AgentSettingsDocument | null>(null)
+  const graph = ref<AgentGraphDocument | null>(null)
   const tools = ref<AgentToolCatalogEntry[]>([])
   const nodes = ref<AgentNodeCatalogEntry[]>([])
   const usingDefaultPipeline = ref(true)
@@ -38,13 +40,14 @@ export const useAgentSettingsStore = defineStore('agent-settings', () => {
       }
       const data = (await res.json()) as AgentSettingsGetResponse
       settings.value = data.settings
+      graph.value = data.graph
       tools.value = data.tools ?? []
       nodes.value = data.nodes ?? []
       usingDefaultPipeline.value = data.usingDefaultPipeline === true
-      effectiveSteps.value = data.effectiveSteps ?? []
-      effectiveEdges.value = data.effectiveEdges ?? data.settings?.edges ?? []
+      effectiveSteps.value = data.effectiveNodes ?? []
+      effectiveEdges.value = data.effectiveEdges ?? data.graph?.root?.edges ?? []
       effectivePositions.value =
-        data.effectivePositions ?? data.settings?.positions ?? {}
+        data.effectivePositions ?? data.graph?.root?.positions ?? {}
       return true
     } catch (e) {
       errorText.value = e instanceof Error ? e.message : String(e)
@@ -56,7 +59,7 @@ export const useAgentSettingsStore = defineStore('agent-settings', () => {
 
   async function savePatch(patch: {
     agentMode?: AgentMode
-    steps?: AgentPipelineStepConfig[]
+    nodes?: AgentPipelineStepConfig[]
     edges?: AgentFlowEdgeConfig[]
     positions?: AgentFlowPositions
     templates?: AgentGraphTemplate[]
@@ -79,8 +82,12 @@ export const useAgentSettingsStore = defineStore('agent-settings', () => {
         )
         return false
       }
-      const data = (await res.json()) as { settings: AgentSettingsDocument }
+      const data = (await res.json()) as {
+        settings: AgentSettingsDocument
+        graph?: AgentGraphDocument
+      }
       settings.value = data.settings
+      if (data.graph) graph.value = data.graph
       await load()
       return true
     } catch (e) {
@@ -102,7 +109,7 @@ export const useAgentSettingsStore = defineStore('agent-settings', () => {
     templates?: AgentGraphTemplate[]
   }): Promise<boolean> {
     return savePatch({
-      steps: payload.steps,
+      nodes: payload.steps,
       edges: payload.edges ?? [],
       ...(payload.positions !== undefined
         ? { positions: payload.positions }
@@ -118,6 +125,7 @@ export const useAgentSettingsStore = defineStore('agent-settings', () => {
     saving,
     errorText,
     settings,
+    graph,
     tools,
     nodes,
     usingDefaultPipeline,

@@ -88,4 +88,16 @@ export interface ConvContextBindings {
   /** Agent 模式（DOC/53）：on 时走工具召回 */
   /** null = 继承全局 Agent 设置 */
   agentMode: 'off' | 'on' | null
+  /**
+   * 会话 Agent 图覆盖（DOC/53 §17.12）。
+   * null = 继承全局 agent-graph.json；对象 = 整图替换。
+   */
+  agentGraph: {
+    root: {
+      nodes: unknown[]
+      edges: unknown[]
+      positions?: Record<string, { x: number; y: number }>
+    }
+    templates?: unknown[]
+  } | null
 }

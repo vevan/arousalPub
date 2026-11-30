@@ -81,26 +81,33 @@ export type AgentFlowEdgeConfig = {
 /** 画布节点坐标（键 = stepNodeId）；自由布局，不强制自上而下 */
 export type AgentFlowPositions = Record<string, { x: number; y: number }>
 
-/** 可复用子图（DOC/53 G3） */
+/** 可复用子图（DOC/53 G3）；落盘字段为 nodes */
 export type AgentGraphTemplate = {
   id: string
   title?: string
-  steps: AgentPipelineStepConfig[]
+  nodes: AgentPipelineStepConfig[]
   edges: AgentFlowEdgeConfig[]
   positions?: AgentFlowPositions
 }
 
+export type AgentGraphRoot = {
+  nodes: AgentPipelineStepConfig[]
+  edges: AgentFlowEdgeConfig[]
+  positions?: AgentFlowPositions
+}
+
+/** data/{userId}/agent-graph.json（DOC/53 G1） */
+export type AgentGraphDocument = {
+  schemaVersion: 1
+  root: AgentGraphRoot
+  templates?: AgentGraphTemplate[]
+  updatedAt?: string
+}
+
+/** data/{userId}/agent-settings.json（G1 瘦身） */
 export type AgentSettingsDocument = {
   schemaVersion: 1
   agentMode: AgentMode
-  /** 节点袋（下标≠执行序） */
-  steps: AgentPipelineStepConfig[]
-  /** 有向边 = 执行顺序真相 */
-  edges?: AgentFlowEdgeConfig[]
-  /** 自由布局坐标 */
-  positions?: AgentFlowPositions
-  /** 子图模板库 */
-  templates?: AgentGraphTemplate[]
   updatedAt?: string
 }
 
@@ -132,11 +139,12 @@ export type AgentPaletteGroup = 'system' | 'control' | 'plugin'
 
 export type AgentSettingsGetResponse = {
   settings: AgentSettingsDocument
+  graph: AgentGraphDocument
   tools: AgentToolCatalogEntry[]
   nodes?: AgentNodeCatalogEntry[]
   /** true = 使用最小种子 start→prose→end（未落盘自定义图） */
   usingDefaultPipeline: boolean
-  effectiveSteps: AgentPipelineStepConfig[]
+  effectiveNodes: AgentPipelineStepConfig[]
   effectiveEdges?: AgentFlowEdgeConfig[]
   effectivePositions?: AgentFlowPositions
 }

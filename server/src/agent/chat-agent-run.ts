@@ -56,7 +56,7 @@ import {
   resolveRequiredCoreSearchToolNames,
 } from './host-search-tools.js'
 import { resolveToolMaxCallsPerTurn } from './agent-tool-budget.js'
-import { readAgentSettingsDocument } from './agent-settings-file.js'
+import { readAgentGraphDocument } from './agent-graph-file.js'
 import {
   needsAgentForkDispatch,
   needsAgentGraphRuntime,
@@ -225,6 +225,10 @@ export interface RunChatAgentLoopParams {
    * 避免同 turn 其它 receive 的 staging 串味。
    */
   regenerateTurnOrdinal?: number | null
+  /**
+   * 已解析的生效图（会话覆盖 ∪ 全局）。省略则读全局 agent-graph.json。
+   */
+  graphDocument?: import('./agent-settings-types.js').AgentGraphDocument
   onStep?: (info: {
     stepIndex: number
     toolNames: string[]
@@ -338,7 +342,6 @@ export async function runChatAgentLoop(
         })),
       ]
 
-  const agentSettings = await readAgentSettingsDocument(params.userId)
   const catalog = params.tools
     ? []
     : await collectAgentToolCatalog(params.userId)
@@ -353,6 +356,12 @@ export async function runChatAgentLoop(
           source: 'core' as const,
         })),
   )
+  const agentGraph =
+    params.graphDocument ??
+    (await readAgentGraphDocument(params.userId, { phaseByTool }))
+  const graphNodes = agentGraph.root.nodes
+  const graphEdges = agentGraph.root.edges ?? []
+  const graphTemplates = agentGraph.templates
   const toolMeta = pipelineTools.map((t) => ({
     name: t.name,
     phase: (t.phase ?? 'read') as 'read' | 'write',
@@ -362,10 +371,8 @@ export async function runChatAgentLoop(
   let runtime: AgentPipelineRuntime
   type GraphRuntimeExtras = ReturnType<typeof createAgentGraphRuntime>
   let graphRuntime: GraphRuntimeExtras | null = null
-  const graphEdges = agentSettings.edges ?? []
   const useGraphRuntime =
-    agentSettings.steps.length > 0 &&
-    needsAgentGraphRuntime(agentSettings.steps, graphEdges)
+    graphNodes.length > 0 && needsAgentGraphRuntime(graphNodes, graphEdges)
 
   const agentRunId = randomUUID()
   const regenOrd =
@@ -401,7 +408,7 @@ export async function runChatAgentLoop(
   }
 
   try {
-    if (agentSettings.steps.length === 0) {
+    if (graphNodes.length === 0) {
       // 未配置 → 最小种子；坏盘已在 read 时回落为空
       policy = buildPolicyFromEffectiveSteps([], toolMeta)
       runtime = createAgentPipelineRuntime({
@@ -411,21 +418,15 @@ export async function runChatAgentLoop(
       })
     } else {
       // 非空非法图：明确失败，禁止静默改成种子
-      validateAgentGraph(agentSettings.steps, graphEdges, phaseByTool)
+      validateAgentGraph(graphNodes, graphEdges, phaseByTool)
       validateCompositesAgainstTemplates(
-        agentSettings.steps,
+        graphNodes,
         graphEdges,
-        agentSettings.templates,
+        graphTemplates,
       )
       if (useGraphRuntime) {
-        const needsNode = needsAgentNodeDispatch(
-          agentSettings.steps,
-          graphEdges,
-        )
-        const needsFork = needsAgentForkDispatch(
-          agentSettings.steps,
-          graphEdges,
-        )
+        const needsNode = needsAgentNodeDispatch(graphNodes, graphEdges)
+        const needsFork = needsAgentForkDispatch(graphNodes, graphEdges)
         if ((needsNode || needsFork) && !conversationId) {
           return {
             ok: false,
@@ -442,10 +443,7 @@ export async function runChatAgentLoop(
         }
         const convId = conversationId
         const runNode = async (
-          step: Extract<
-            (typeof agentSettings.steps)[number],
-            { kind: 'node' }
-          >,
+          step: Extract<(typeof graphNodes)[number], { kind: 'node' }>,
         ) => {
           if (!convId) {
             return {
@@ -465,13 +463,13 @@ export async function runChatAgentLoop(
           })
         }
         graphRuntime = createAgentGraphRuntime({
-          steps: agentSettings.steps,
+          steps: graphNodes,
           edges: graphEdges,
           toolDefinitions: tools,
           toolMeta,
           defaultsByTool: maxCallsByTool,
           parentMaxSteps,
-          templates: agentSettings.templates,
+          templates: graphTemplates,
           runNode,
           runParallelArms: async (spec) => {
             if (!forkLive.complete) {
@@ -505,7 +503,7 @@ export async function runChatAgentLoop(
         policy = runtime.policy
       } else {
         policy = buildPolicyFromEffectiveSteps(
-          agentSettings.steps,
+          graphNodes,
           toolMeta,
           graphEdges,
         )
@@ -551,7 +549,7 @@ export async function runChatAgentLoop(
   const seeded = useGraphRuntime
     ? prependAgentToolsSystemPadFromGraph(
         baseMessages,
-        agentSettings.steps,
+        graphNodes,
         graphEdges,
         toolNames,
       )

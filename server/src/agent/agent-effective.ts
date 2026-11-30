@@ -1,26 +1,39 @@
 /**
- * 生效 Agent 模式 / 流水线：会话稀疏覆盖 ∪ 全局单文档。
+ * 生效 Agent 模式 / 图：会话覆盖 ∪ 全局文档（DOC/53 §16.9 / §17.12）。
  */
 
 import type { AgentMode } from './agent-mode.js'
 import { normalizeAgentMode } from './agent-mode.js'
 import { readAgentSettingsDocument } from './agent-settings-file.js'
+import { readAgentGraphDocument } from './agent-graph-file.js'
 import type {
   AgentFlowEdgeConfig,
+  AgentGraphDocument,
   AgentPipelineStepConfig,
 } from './agent-settings-types.js'
+import { AGENT_GRAPH_SCHEMA_VERSION } from './agent-settings-types.js'
 import type { AgentPipelinePolicy } from './agent-pipeline-policy.js'
 import { compileAgentPipelinePolicyFromSteps } from './agent-settings-compile.js'
 import type { CompileToolMeta } from './agent-settings-compile.js'
 import { seedMinimalAgentGraph } from './agent-graph.js'
+import { parseAgentGraphDocument } from './agent-graph-file.js'
+import { AgentSettingsValidationError } from './agent-settings-error.js'
 
 export type AgentModeSource = 'session' | 'global'
+export type AgentGraphSource = 'session' | 'global'
 
 export function conversationHasAgentModeOverride(
   index: { agentMode?: unknown } | null | undefined,
 ): boolean {
   if (!index || typeof index !== 'object') return false
   return Object.prototype.hasOwnProperty.call(index, 'agentMode')
+}
+
+export function conversationHasAgentGraphOverride(
+  index: { agentGraph?: unknown } | null | undefined,
+): boolean {
+  if (!index || typeof index !== 'object') return false
+  return Object.prototype.hasOwnProperty.call(index, 'agentGraph')
 }
 
 export function resolveEffectiveAgentMode(
@@ -45,14 +58,55 @@ export async function loadEffectiveAgentMode(
   return resolveEffectiveAgentMode(conversationIndex, global.agentMode)
 }
 
-export function resolveEffectivePipelineSteps(
-  conversationSteps: AgentPipelineStepConfig[] | null | undefined,
-  globalSteps: AgentPipelineStepConfig[],
-): AgentPipelineStepConfig[] {
-  if (Array.isArray(conversationSteps) && conversationSteps.length > 0) {
-    return conversationSteps
+/**
+ * 会话 `agentGraph` 整图覆盖；缺键 / null → 全局。
+ * 有覆盖但非法 → 抛 `AgentSettingsValidationError`（禁止静默回落全局）。
+ */
+export function resolveEffectiveAgentGraph(
+  conversationIndex: { agentGraph?: unknown } | null | undefined,
+  globalGraph: AgentGraphDocument,
+  opts?: { phaseByTool?: ReadonlyMap<string, 'read' | 'write'> },
+): { graph: AgentGraphDocument; source: AgentGraphSource } {
+  if (!conversationHasAgentGraphOverride(conversationIndex)) {
+    return { graph: globalGraph, source: 'global' }
   }
-  return globalSteps
+  const raw = conversationIndex!.agentGraph
+  if (raw === null || raw === undefined) {
+    return { graph: globalGraph, source: 'global' }
+  }
+  if (!raw || typeof raw !== 'object') {
+    throw new AgentSettingsValidationError('session_agent_graph_invalid')
+  }
+  const o = raw as Record<string, unknown>
+  const root = o.root
+  if (
+    !root ||
+    typeof root !== 'object' ||
+    Array.isArray(root) ||
+    !Array.isArray((root as { nodes?: unknown }).nodes) ||
+    (root as { nodes: unknown[] }).nodes.length === 0
+  ) {
+    // 空 root 不得冒充会话覆盖（否则出站静默种子、全局改动也不继承）
+    throw new AgentSettingsValidationError('session_agent_graph_empty')
+  }
+  const parsed = parseAgentGraphDocument(
+    {
+      schemaVersion: AGENT_GRAPH_SCHEMA_VERSION,
+      root: o.root,
+      ...(o.templates !== undefined ? { templates: o.templates } : {}),
+    },
+    opts,
+  )
+  return { graph: parsed, source: 'session' }
+}
+
+export async function loadEffectiveAgentGraph(
+  conversationIndex: { agentGraph?: unknown } | null | undefined,
+  userId?: string,
+  opts?: { phaseByTool?: ReadonlyMap<string, 'read' | 'write'> },
+): Promise<{ graph: AgentGraphDocument; source: AgentGraphSource }> {
+  const global = await readAgentGraphDocument(userId, opts)
+  return resolveEffectiveAgentGraph(conversationIndex, global, opts)
 }
 
 /**
@@ -67,7 +121,7 @@ export function buildPolicyFromEffectiveSteps(
   if (steps.length === 0) {
     const seed = seedMinimalAgentGraph()
     return compileAgentPipelinePolicyFromSteps(
-      seed.steps,
+      seed.nodes,
       toolMeta,
       seed.edges,
     )

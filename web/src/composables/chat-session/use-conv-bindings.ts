@@ -136,6 +136,7 @@ function emptyConvBindings(): ConvContextBindings {
     bgmFileId: null,
     authorsNote: normalizeAuthorsNote(),
     agentMode: null,
+    agentGraph: null,
   }
 }
 
@@ -400,6 +401,19 @@ export function useConvBindings() {
         ? ('on' as const)
         : ('off' as const)
       : null
+    const agentGraph =
+      Object.prototype.hasOwnProperty.call(idx, 'agentGraph') &&
+      idx.agentGraph &&
+      typeof idx.agentGraph === 'object'
+        ? (idx.agentGraph as {
+            root: {
+              nodes: unknown[]
+              edges: unknown[]
+              positions?: Record<string, { x: number; y: number }>
+            }
+            templates?: unknown[]
+          })
+        : null
     return {
       promptPresetId,
       characterIds: clientResolvedCharacterIds(idx),
@@ -422,6 +436,7 @@ export function useConvBindings() {
       bgmFileId,
       authorsNote: authorsNoteFromIndex(idx),
       agentMode,
+      agentGraph,
     }
   }
 

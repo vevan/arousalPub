@@ -6,14 +6,21 @@ import { resolveChatFeatureAudit, resolveConversationChatCall, resolvedParamsToC
 import { parseAuthorsNotePatch } from '../authors-note-settings.js'
 import { repairConversationChunkIndex, readChunkContainingOrdinal, isTurnOrdinalOffActivePath, isBranchRegistryBrokenError } from '../chunk-chain.js'
 import { loadConversationMessages } from '../conversation-messages-api.js'
-import { createConversationStub, deleteConversation, readChatList, readConversationIndex, resolvedCharacterIds, removeTurnAtOrdinalInTailChunk, updateConversationAuditDebug, updateConversationAgentMode, saveOpeningTurn, updateConversationTitle, updateConversationCharacterBindings, updateConversationPromptPresetId, updateConversationLorebookIds, updateConversationLorebookSettings, clearConversationLorebookSettings, updateConversationKnowledgeBaseIds, updateConversationKnowledgeSettings, clearConversationKnowledgeSettings, clearConversationHistorySettings, updateConversationHistorySettings, clearConversationMemorySettings, updateConversationMemorySettings, clearConversationMemoryHybridFts, updateConversationMemoryHybridFts, clearConversationBudgetTrimSettings, updateConversationBudgetTrimSettings, updateConversationUserCharacterId, updateConversationUserName, updateConversationBackgroundImageFileId, updateConversationBgmFileId, updateConversationAuthorsNote, updateConversationGroupChat, clearConversationChatApiSettings, updateConversationChatApiSettings, clearConversationEmbeddingApiSettings, updateConversationEmbeddingApiSettings, updateConversationPluginSettings, parseConversationChatBinding, parseConversationEmbeddingApiOverride, batchUpdateConversationTurns, type TurnReceive } from '../chat-storage.js'
+import { createConversationStub, deleteConversation, readChatList, readConversationIndex, resolvedCharacterIds, removeTurnAtOrdinalInTailChunk, updateConversationAuditDebug, updateConversationAgentMode, updateConversationAgentGraph, saveOpeningTurn, updateConversationTitle, updateConversationCharacterBindings, updateConversationPromptPresetId, updateConversationLorebookIds, updateConversationLorebookSettings, clearConversationLorebookSettings, updateConversationKnowledgeBaseIds, updateConversationKnowledgeSettings, clearConversationKnowledgeSettings, clearConversationHistorySettings, updateConversationHistorySettings, clearConversationMemorySettings, updateConversationMemorySettings, clearConversationMemoryHybridFts, updateConversationMemoryHybridFts, clearConversationBudgetTrimSettings, updateConversationBudgetTrimSettings, updateConversationUserCharacterId, updateConversationUserName, updateConversationBackgroundImageFileId, updateConversationBgmFileId, updateConversationAuthorsNote, updateConversationGroupChat, clearConversationChatApiSettings, updateConversationChatApiSettings, clearConversationEmbeddingApiSettings, updateConversationEmbeddingApiSettings, updateConversationPluginSettings, parseConversationChatBinding, parseConversationEmbeddingApiOverride, batchUpdateConversationTurns, type TurnReceive } from '../chat-storage.js'
 import {
   emitAgentProgressAsReasoning,
   emitUpstreamDeltaToClient,
   runChatAgentLoop,
   writeAgentLoopResultToSse,
 } from '../agent/index.js'
-import { loadEffectiveAgentMode } from '../agent/agent-effective.js'
+import {
+  loadEffectiveAgentGraph,
+  loadEffectiveAgentMode,
+} from '../agent/agent-effective.js'
+import { parseAgentGraphDocument } from '../agent/agent-graph-file.js'
+import { AGENT_GRAPH_SCHEMA_VERSION } from '../agent/agent-settings-types.js'
+import { AgentSettingsValidationError } from '../agent/agent-settings-error.js'
+import { catalogPhaseByTool, collectAgentToolCatalog } from '../agent/agent-tools-catalog.js'
 import type { AgentAudit } from '../chat-audit-types.js'
 import { appendConversationTurn, saveFirstTurn, updateTurnContentInTailChunk, updateTurnSegmentInTailChunk } from '../chat-group-turn-ops.js'
 import { parseGroupContinueBody } from '../group-chat-turn.js'
@@ -351,6 +358,13 @@ export function registerChatRoutes(app: FastifyInstance): void {
     bgmFileId?: string | null
     /** Agent 模式：`on` | `off`（DOC/53）；缺省 off */
     agentMode?: 'off' | 'on' | null
+    /**
+     * 会话 Agent 图覆盖：`{ root, templates? }` 整图替换；`null` 清除继承全局。
+     */
+    agentGraph?: {
+      root?: unknown
+      templates?: unknown
+    } | null
   }
 
   app.patch<{ Params: { id: string }; Body: PatchConvBody }>(
@@ -414,6 +428,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
       )
       const hasBgmFileId = Object.prototype.hasOwnProperty.call(b, 'bgmFileId')
       const hasAgentMode = Object.prototype.hasOwnProperty.call(b, 'agentMode')
+      const hasAgentGraph = Object.prototype.hasOwnProperty.call(b, 'agentGraph')
       if (
         !hasTitle &&
         !hasAuditDebug &&
@@ -437,7 +452,8 @@ export function registerChatRoutes(app: FastifyInstance): void {
         !hasGroupChat &&
         !hasBackgroundImageFileId &&
         !hasBgmFileId &&
-        !hasAgentMode
+        !hasAgentMode &&
+        !hasAgentGraph
       ) {
         return reply
           .status(400)
@@ -936,6 +952,68 @@ export function registerChatRoutes(app: FastifyInstance): void {
         )
         if (!next) return reply.status(404).send({ error: ApiErrorCodes.conversation_not_found })
         idx = next
+      }
+      if (hasAgentGraph) {
+        const raw = b.agentGraph
+        if (raw === null) {
+          const next = await updateConversationAgentGraph(id, null)
+          if (!next) {
+            return reply.status(404).send({ error: ApiErrorCodes.conversation_not_found })
+          }
+          idx = next
+        } else if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+          return reply.status(400).send({
+            error: ApiErrorCodes.agent_settings_validation_failed,
+            detail: 'session_agent_graph_invalid',
+          })
+        } else {
+          try {
+            const tools = await collectAgentToolCatalog(getCurrentUserId())
+            const phaseByTool = catalogPhaseByTool(tools)
+            const parsed = parseAgentGraphDocument(
+              {
+                schemaVersion: AGENT_GRAPH_SCHEMA_VERSION,
+                root: (raw as { root?: unknown }).root,
+                ...((raw as { templates?: unknown }).templates !== undefined
+                  ? { templates: (raw as { templates?: unknown }).templates }
+                  : {}),
+              },
+              { phaseByTool },
+            )
+            if (parsed.root.nodes.length === 0) {
+              return reply.status(400).send({
+                error: ApiErrorCodes.agent_settings_validation_failed,
+                detail: 'session_agent_graph_empty',
+              })
+            }
+            const next = await updateConversationAgentGraph(id, {
+              root: {
+                nodes: parsed.root.nodes as unknown[],
+                edges: parsed.root.edges as unknown[],
+                ...(parsed.root.positions
+                  ? { positions: parsed.root.positions }
+                  : {}),
+              },
+              ...(parsed.templates
+                ? { templates: parsed.templates as unknown[] }
+                : {}),
+            })
+            if (!next) {
+              return reply
+                .status(404)
+                .send({ error: ApiErrorCodes.conversation_not_found })
+            }
+            idx = next
+          } catch (e) {
+            if (e instanceof AgentSettingsValidationError) {
+              return reply.status(400).send({
+                error: ApiErrorCodes.agent_settings_validation_failed,
+                detail: e.message,
+              })
+            }
+            throw e
+          }
+        }
       }
       return { ok: true as const, index: idx }
     },
@@ -2178,6 +2256,28 @@ export function registerChatRoutes(app: FastifyInstance): void {
         return ApiErrorCodes.agent_loop_failed
       }
 
+      let agentGraphDocument:
+        | import('../agent/agent-settings-types.js').AgentGraphDocument
+        | undefined
+      try {
+        const toolsForGraph = await collectAgentToolCatalog(getCurrentUserId())
+        const phaseByTool = catalogPhaseByTool(toolsForGraph)
+        const resolved = await loadEffectiveAgentGraph(
+          idxForAgent,
+          getCurrentUserId(),
+          { phaseByTool },
+        )
+        agentGraphDocument = resolved.graph
+      } catch (e) {
+        if (e instanceof AgentSettingsValidationError) {
+          return reply.status(400).send({
+            error: ApiErrorCodes.agent_graph_invalid,
+            detail: e.message,
+          })
+        }
+        throw e
+      }
+
       const runAgentAndPersist = async (opts: {
         reasoningAcc: { text: string; contentChars: number }
         streamUpstream?: boolean
@@ -2198,6 +2298,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
           onProgress: opts.onProgress,
           searchContext: agentSearchContext,
           regenerateTurnOrdinal,
+          graphDocument: agentGraphDocument,
           onActivity: () => {
             if (generationId) touchChatGeneration(generationId)
           },

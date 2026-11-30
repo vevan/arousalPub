@@ -49,7 +49,7 @@ export function seedSampleBranchTemplate(): AgentGraphTemplate {
   return {
     id: 'sample-branch',
     title: 'Sample condition',
-    steps: [
+    nodes: [
       { kind: 'start' },
       {
         kind: 'branch',
@@ -86,7 +86,7 @@ export function seedEmptyTemplate(id: string, title?: string): AgentGraphTemplat
   return {
     id,
     ...(title ? { title } : {}),
-    steps: [{ kind: 'start' }, { kind: 'end' }],
+    nodes: [{ kind: 'start' }, { kind: 'end' }],
     edges: [{ id: 'e-start-end', source: 'start', target: 'end' }],
     positions: {
       start: { x: X_BASE, y: 0 },
@@ -97,12 +97,12 @@ export function seedEmptyTemplate(id: string, title?: string): AgentGraphTemplat
 
 /** 最小可用图：开始 → 正文 → 结束 */
 export function seedMinimalAgentGraph(): {
-  steps: AgentPipelineStepConfig[]
+  nodes: AgentPipelineStepConfig[]
   edges: AgentFlowEdgeConfig[]
   positions: AgentFlowPositions
 } {
   return {
-    steps: [{ kind: 'start' }, { kind: 'prose' }, { kind: 'end' }],
+    nodes: [{ kind: 'start' }, { kind: 'prose' }, { kind: 'end' }],
     edges: [
       { id: 'e-start-prose', source: 'start', target: 'prose' },
       { id: 'e-prose-end', source: 'prose', target: 'end' },

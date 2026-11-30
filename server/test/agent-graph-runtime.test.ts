@@ -945,7 +945,7 @@ describe('agent graph runtime G3 composite', () => {
   const toolTpl: AgentGraphTemplate = {
     id: 'read-once',
     title: 'Read once',
-    steps: [
+    nodes: [
       { kind: 'start' },
       {
         kind: 'tool',
@@ -1180,7 +1180,7 @@ describe('agent graph runtime G3 composite', () => {
   it('shares tool call budget across composite boundary', async () => {
     const tpl: AgentGraphTemplate = {
       id: 'use-lore',
-      steps: [
+      nodes: [
         { kind: 'start' },
         {
           kind: 'tool',
@@ -1223,7 +1223,7 @@ describe('agent graph runtime G3 composite', () => {
   it('composite without outgoing edge → composite_no_out latch', async () => {
     const tpl: AgentGraphTemplate = {
       id: 'empty-pass',
-      steps: [
+      nodes: [
         { kind: 'start' },
         { kind: 'end' },
       ],

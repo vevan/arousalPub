@@ -28,6 +28,7 @@ const {
   saving,
   errorText,
   settings,
+  graph,
   tools,
   nodes: catalogNodes,
   usingDefaultPipeline,
@@ -164,7 +165,7 @@ function syncLocalFromStore() {
   localPositions.value = JSON.parse(
     JSON.stringify(toRaw(effectivePositions.value ?? {})),
   ) as AgentFlowPositions
-  localTemplates.value = cloneTemplates(settings.value?.templates ?? [])
+  localTemplates.value = cloneTemplates(graph.value?.templates ?? [])
   // 禁止无边时按 steps 数组静默串链；边由服务端种子或用户手连
   stepsDirty.value = false
   errorText.value = ''
@@ -184,7 +185,7 @@ function confirmResetDefault() {
   resetToDefaultPipeline()
 }
 
-watch([effectiveSteps, settings], () => {
+watch([effectiveSteps, settings, graph], () => {
   if (!stepsDirty.value) syncLocalFromStore()
 })
 
@@ -359,10 +360,10 @@ function validateTemplatesLocal(
     if (!id) return t('settings.agent.errTemplateId')
     if (seen.has(id)) return t('settings.agent.errDuplicateTemplate')
     seen.add(id)
-    const pathResult = validateTemplateLocal(tpl.steps, tpl.edges ?? [])
+    const pathResult = validateTemplateLocal(tpl.nodes, tpl.edges ?? [])
     if ('error' in pathResult) return t(`settings.agent.${pathResult.error}`)
     const onPath = new Set(pathResult.pathIds)
-    for (const s of tpl.steps) {
+    for (const s of tpl.nodes) {
       const nid = stepNodeId(s)
       if (!onPath.has(nid)) continue
       if (s.kind === 'tool' && !phaseOf(s.toolName)) {
@@ -642,7 +643,7 @@ function openDrillDown(templateId: string) {
   if (!tpl) return
   drillTemplateId.value = templateId
   drillTitle.value = tpl.title?.trim() || templateId
-  drillSteps.value = cloneSteps(tpl.steps)
+  drillSteps.value = cloneSteps(tpl.nodes)
   drillEdges.value = JSON.parse(
     JSON.stringify(tpl.edges ?? []),
   ) as AgentFlowEdgeConfig[]
@@ -684,7 +685,7 @@ async function persistDrillGraph(payload?: {
   const nextTpl: AgentGraphTemplate = {
     id: tid,
     title: drillTitle.value.trim() || undefined,
-    steps: cloneSteps(steps),
+    nodes: cloneSteps(steps),
     edges: JSON.parse(JSON.stringify(edges)) as AgentFlowEdgeConfig[],
     positions: JSON.parse(JSON.stringify(positions)) as AgentFlowPositions,
   }

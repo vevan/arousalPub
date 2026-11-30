@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import BindingsTab from '@/components/conversation-settings/BindingsTab.vue'
+import ConversationAgentGraphDialog from '@/components/conversation-settings/ConversationAgentGraphDialog.vue'
 import LorebookTab from '@/components/conversation-settings/LorebookTab.vue'
 import HistoryTab from '@/components/conversation-settings/HistoryTab.vue'
 import VectorRecallTab from '@/components/conversation-settings/VectorRecallTab.vue'
@@ -67,6 +68,14 @@ const {
   savingAgentMode,
   onAgentModeToggle,
   onAgentModeRestoreGlobal,
+  agentGraphOverridden,
+  savingAgentGraph,
+  agentGraphDialogOpen,
+  sessionAgentGraph,
+  onAgentGraphCustomize,
+  onAgentGraphRestoreGlobal,
+  onAgentGraphSave,
+  onAgentGraphEditOpen,
   onBackgroundImageFileId,
   onBgmFileId,
   embeddingApiUseGlobal,
@@ -268,10 +277,22 @@ watch(
               :agent-mode-on="agentModeOn"
               :agent-mode-overridden="agentModeOverridden"
               :saving-agent-mode="savingAgentMode"
+              :agent-graph-overridden="agentGraphOverridden"
+              :saving-agent-graph="savingAgentGraph"
               @background-image-file-id="onBackgroundImageFileId"
               @bgm-file-id="onBgmFileId"
               @agent-mode="onAgentModeToggle"
               @agent-mode-restore-global="onAgentModeRestoreGlobal"
+              @agent-graph-customize="onAgentGraphCustomize"
+              @agent-graph-restore-global="onAgentGraphRestoreGlobal"
+              @agent-graph-edit="onAgentGraphEditOpen"
+            />
+
+            <ConversationAgentGraphDialog
+              v-model:open="agentGraphDialogOpen"
+              :graph="sessionAgentGraph"
+              :saving="savingAgentGraph"
+              @save="onAgentGraphSave"
             />
 
             <LorebookTab

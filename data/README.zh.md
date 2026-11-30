@@ -51,6 +51,8 @@ data/
 | `lorebooks/` | 资料库（`index.json` + 各书 JSON） |
 | `files/` | 用户文件库（`index.json` + `{fileId}/meta.json` + `{fileId}/content`；见 `DOC/devNotes/20` · `DOC/devNotes/03` §17） |
 | `knowledgeBases/` | 独立文档 RAG 知识库（`index.json` + `{kbId}.json` + `{kbId}/chunks.json`；Lance 派生在 `memory/knowledge/`；见 `DOC/devNotes/46`） |
+| `agent-settings.json` | Agent 开关（仅 `agentMode`；见 `DOC/devNotes/53` G1） |
+| `agent-graph.json` | Agent 编排图（`root.nodes/edges` + `templates`；见 `DOC/devNotes/53` G1） |
 | `api-settings.json`、`api-keys.json` | API 配置（内联 key 落盘为 **`apiKeyEnc` / `keyEnc`**，见 `DOC/devNotes/25` §15） |
 | `user-preferences.json` | 全局偏好（含 embedding **`apiKeyEnc`**、**`hybridFts`**、默认作者注、预算裁切等，见 `DOC/devNotes/03` §14.4.3） |
 | `memory/` | Lance 远期记忆等索引（**派生**，可重建；Syncthing 建议忽略，见 `DOC/devNotes/03` §14.5）— 对话在 `memory/conversations/`，知识库在 `memory/knowledge/` |

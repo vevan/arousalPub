@@ -1065,6 +1065,22 @@ export async function updateConversationAgentMode(
   })
 }
 
+/** 会话 Agent 图覆盖；`null` = 清除，继承全局 agent-graph.json */
+export async function updateConversationAgentGraph(
+  conversationId: string,
+  agentGraph: ConversationIndex['agentGraph'] | null,
+): Promise<ConversationIndex | null> {
+  return updateConversationIndexAndList(conversationId, (idx) => {
+    if (agentGraph === null) {
+      delete idx.agentGraph
+    } else {
+      idx.agentGraph = agentGraph
+    }
+    idx.updatedAt = nowIso()
+    return idx
+  })
+}
+
 export async function updateConversationAuditDebug(
   conversationId: string,
   auditDebug: { enabled: boolean; maxStored: number },

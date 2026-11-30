@@ -35,9 +35,21 @@ export interface ConversationIndex {
   /**
    * Agent 模式（DOC/devNotes/53 §1.0）：`on` 时主路径走 agent loop / 工具召回；
    * 缺省或 `off` = 原始单次 completion + 自动 memory/lore/RAG。
-   * 阶段 1：字段与辅助已就绪；chat 接线见后续切片。
+   * 缺省字段 = 继承全局 `agent-settings.json`。
    */
   agentMode?: 'off' | 'on'
+  /**
+   * 会话 Agent 图覆盖（DOC/53 §17.12）：整图替换，非字段级稀疏合并。
+   * 缺省字段 = 继承全局 `agent-graph.json`；清除覆盖时删除本键。
+   */
+  agentGraph?: {
+    root: {
+      nodes: unknown[]
+      edges: unknown[]
+      positions?: Record<string, { x: number; y: number }>
+    }
+    templates?: unknown[]
+  }
   /**
    * 对话级提示词预设（`data/{user}/prompts/` 内预设 `id`）。
    * 缺省或未写入：客户端使用全局「当前激活预设」。

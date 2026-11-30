@@ -1,15 +1,22 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { parseAgentSettingsDocument } from '../src/agent/agent-settings-file.js'
 import {
-  parseAgentSettingsDocument,
-  sanitizeAgentPipelineSteps,
-  validateAgentPipelineSteps,
-} from '../src/agent/agent-settings-file.js'
+  parseAgentGraphDocument,
+  sanitizeAgentGraphNodes,
+  validateAgentGraphDocument,
+} from '../src/agent/agent-graph-file.js'
 import { compileAgentPipelinePolicyFromSteps } from '../src/agent/agent-settings-compile.js'
 import {
   resolveEffectiveAgentMode,
+  resolveEffectiveAgentGraph,
   buildPolicyFromEffectiveSteps,
 } from '../src/agent/agent-effective.js'
+import {
+  AGENT_GRAPH_SCHEMA_VERSION,
+  emptyAgentGraphDocument,
+} from '../src/agent/agent-settings-types.js'
+import { AgentSettingsValidationError } from '../src/agent/agent-settings-error.js'
 import {
   seedMinimalAgentGraph,
   seedSampleBranchTemplate,
@@ -42,19 +49,28 @@ function withToolOnPath(
 }
 
 describe('agent-settings parse/validate', () => {
-  it('accepts empty steps', () => {
+  it('accepts slim settings (mode only)', () => {
     const doc = parseAgentSettingsDocument({
       schemaVersion: 1,
       agentMode: 'on',
-      steps: [],
     })
     assert.equal(doc.agentMode, 'on')
-    assert.equal(doc.steps.length, 0)
+  })
+
+  it('ignores legacy steps keys on settings parse', () => {
+    const doc = parseAgentSettingsDocument({
+      schemaVersion: 1,
+      agentMode: 'off',
+      steps: [{ kind: 'prose' }],
+      edges: [],
+    })
+    assert.equal(doc.agentMode, 'off')
+    assert.equal('steps' in doc, false)
   })
 
   it('accepts minimal start→prose→end', () => {
     const seed = seedMinimalAgentGraph()
-    validateAgentPipelineSteps(seed.steps, new Map(), seed.edges)
+    validateAgentGraphDocument(seed.nodes, new Map(), seed.edges)
   })
 
   it('allows orphan tools not on the main path', () => {
@@ -63,9 +79,9 @@ describe('agent-settings parse/validate', () => {
       ['lore_search', 'read' as const],
       ['trace_patch', 'write' as const],
     ])
-    validateAgentPipelineSteps(
+    validateAgentGraphDocument(
       [
-        ...seed.steps,
+        ...seed.nodes,
         { kind: 'tool', toolName: 'lore_search', required: true },
         { kind: 'tool', toolName: 'trace_patch', required: true },
       ],
@@ -77,14 +93,14 @@ describe('agent-settings parse/validate', () => {
   it('allows unknown tool as orphan but rejects unknown on main path', () => {
     const seed = seedMinimalAgentGraph()
     const phase = new Map([['lore_search', 'read' as const]])
-    validateAgentPipelineSteps(
-      [...seed.steps, { kind: 'tool', toolName: 'gone_plugin_tool' }],
+    validateAgentGraphDocument(
+      [...seed.nodes, { kind: 'tool', toolName: 'gone_plugin_tool' }],
       phase,
       seed.edges,
     )
     assert.throws(
       () =>
-        validateAgentPipelineSteps(
+        validateAgentGraphDocument(
           [
             { kind: 'start' },
             { kind: 'tool', toolName: 'gone_plugin_tool' },
@@ -103,7 +119,7 @@ describe('agent-settings parse/validate', () => {
   })
 
   it('accepts multi-out branch when prose can still reach end', () => {
-    validateAgentPipelineSteps(
+    validateAgentGraphDocument(
       [
         { kind: 'start' },
         {
@@ -183,7 +199,7 @@ describe('agent-settings parse/validate', () => {
   it('rejects reachable directed cycle', () => {
     assert.throws(
       () =>
-        validateAgentPipelineSteps(
+        validateAgentGraphDocument(
           [
             { kind: 'start' },
             {
@@ -234,7 +250,7 @@ describe('agent-settings parse/validate', () => {
   it('rejects reachable branch with zero outs', () => {
     assert.throws(
       () =>
-        validateAgentPipelineSteps(
+        validateAgentGraphDocument(
           [
             { kind: 'start' },
             {
@@ -275,7 +291,7 @@ describe('agent-settings parse/validate', () => {
   it('rejects branch dual outs without then/else handles', () => {
     assert.throws(
       () =>
-        validateAgentPipelineSteps(
+        validateAgentGraphDocument(
           [
             { kind: 'start' },
             {
@@ -301,7 +317,7 @@ describe('agent-settings parse/validate', () => {
   it('rejects branch else that skips prose before end', () => {
     assert.throws(
       () =>
-        validateAgentPipelineSteps(
+        validateAgentGraphDocument(
           [
             { kind: 'start' },
             {
@@ -336,7 +352,7 @@ describe('agent-settings parse/validate', () => {
   it('rejects graph without start/end skeleton', () => {
     assert.throws(
       () =>
-        validateAgentPipelineSteps(
+        validateAgentGraphDocument(
           [{ kind: 'prose' }],
           new Map(),
           [],
@@ -349,7 +365,7 @@ describe('agent-settings parse/validate', () => {
     const seed = seedMinimalAgentGraph()
     const policy = compileAgentPipelinePolicyFromSteps(
       [
-        ...seed.steps,
+        ...seed.nodes,
         { kind: 'tool', toolName: 'lore_search', required: true, maxCalls: 1 },
         {
           kind: 'tool',
@@ -411,57 +427,59 @@ describe('agent-settings parse/validate', () => {
 
   it('parses start/end and plugin node steps', () => {
     const seed = seedMinimalAgentGraph()
-    const doc = parseAgentSettingsDocument({
+    const doc = parseAgentGraphDocument({
       schemaVersion: 1,
-      agentMode: 'on',
-      steps: [
-        ...seed.steps,
-        {
-          kind: 'node',
-          id: 'nd1',
-          type: 'fixture-plugin.exists',
-          pluginId: 'fixture-plugin',
-          title: 'Exists?',
-        },
-      ],
-      edges: seed.edges,
+      root: {
+        nodes: [
+          ...seed.nodes,
+          {
+            kind: 'node',
+            id: 'nd1',
+            type: 'fixture-plugin.exists',
+            pluginId: 'fixture-plugin',
+            title: 'Exists?',
+          },
+        ],
+        edges: seed.edges,
+      },
     })
-    assert.equal(doc.steps.some((s) => s.kind === 'start'), true)
-    assert.equal(doc.steps.some((s) => s.kind === 'end'), true)
-    assert.equal(doc.steps.some((s) => s.kind === 'node'), true)
+    assert.equal(doc.root.nodes.some((s) => s.kind === 'start'), true)
+    assert.equal(doc.root.nodes.some((s) => s.kind === 'end'), true)
+    assert.equal(doc.root.nodes.some((s) => s.kind === 'node'), true)
   })
 
   it('allows multiple plugin nodes of the same type as orphans', () => {
     const seed = seedMinimalAgentGraph()
-    const doc = parseAgentSettingsDocument(
+    const doc = parseAgentGraphDocument(
       {
         schemaVersion: 1,
-        agentMode: 'on',
-        steps: [
-          ...seed.steps,
-          {
-            kind: 'node',
-            id: 'nd_a',
-            type: 'fixture-plugin.exists',
-            pluginId: 'fixture-plugin',
+        root: {
+          nodes: [
+            ...seed.nodes,
+            {
+              kind: 'node',
+              id: 'nd_a',
+              type: 'fixture-plugin.exists',
+              pluginId: 'fixture-plugin',
+            },
+            {
+              kind: 'node',
+              id: 'nd_b',
+              type: 'fixture-plugin.exists',
+              pluginId: 'fixture-plugin',
+            },
+          ],
+          edges: seed.edges,
+          positions: {
+            ...seed.positions,
+            'node:nd_a': { x: 10, y: 20 },
+            'node:nd_b': { x: 40, y: 80 },
           },
-          {
-            kind: 'node',
-            id: 'nd_b',
-            type: 'fixture-plugin.exists',
-            pluginId: 'fixture-plugin',
-          },
-        ],
-        edges: seed.edges,
-        positions: {
-          ...seed.positions,
-          'node:nd_a': { x: 10, y: 20 },
-          'node:nd_b': { x: 40, y: 80 },
         },
       },
       { phaseByTool: new Map() },
     )
-    assert.equal(doc.steps.filter((s) => s.kind === 'node').length, 2)
+    assert.equal(doc.root.nodes.filter((s) => s.kind === 'node').length, 2)
   })
 
   it('compiles write-before-prose on main path', () => {
@@ -509,25 +527,26 @@ describe('agent-settings parse/validate', () => {
 
   it('parses templates + composite referencing sample', () => {
     const sample = seedSampleBranchTemplate()
-    const doc = parseAgentSettingsDocument({
+    const doc = parseAgentGraphDocument({
       schemaVersion: 1,
-      agentMode: 'on',
-      steps: [
-        { kind: 'start' },
-        { kind: 'composite', id: 'c1', templateId: sample.id },
-        { kind: 'prose' },
-        { kind: 'end' },
-      ],
-      edges: [
-        { id: 'e1', source: 'start', target: 'composite:c1' },
-        { id: 'e2', source: 'composite:c1', target: 'prose' },
-        { id: 'e3', source: 'prose', target: 'end' },
-      ],
+      root: {
+        nodes: [
+          { kind: 'start' },
+          { kind: 'composite', id: 'c1', templateId: sample.id },
+          { kind: 'prose' },
+          { kind: 'end' },
+        ],
+        edges: [
+          { id: 'e1', source: 'start', target: 'composite:c1' },
+          { id: 'e2', source: 'composite:c1', target: 'prose' },
+          { id: 'e3', source: 'prose', target: 'end' },
+        ],
+      },
       templates: [sample],
     })
     assert.equal(doc.templates?.length, 1)
     assert.equal(doc.templates?.[0]?.id, sample.id)
-    const comp = doc.steps.find((s) => s.kind === 'composite')
+    const comp = doc.root.nodes.find((s) => s.kind === 'composite')
     assert.ok(comp && comp.kind === 'composite')
     assert.equal(comp.templateId, sample.id)
   })
@@ -535,20 +554,21 @@ describe('agent-settings parse/validate', () => {
   it('rejects composite with unknown template', () => {
     assert.throws(
       () =>
-        parseAgentSettingsDocument({
+        parseAgentGraphDocument({
           schemaVersion: 1,
-          agentMode: 'on',
-          steps: [
-            { kind: 'start' },
-            { kind: 'composite', id: 'c1', templateId: 'nope' },
-            { kind: 'prose' },
-            { kind: 'end' },
-          ],
-          edges: [
-            { id: 'e1', source: 'start', target: 'composite:c1' },
-            { id: 'e2', source: 'composite:c1', target: 'prose' },
-            { id: 'e3', source: 'prose', target: 'end' },
-          ],
+          root: {
+            nodes: [
+              { kind: 'start' },
+              { kind: 'composite', id: 'c1', templateId: 'nope' },
+              { kind: 'prose' },
+              { kind: 'end' },
+            ],
+            edges: [
+              { id: 'e1', source: 'start', target: 'composite:c1' },
+              { id: 'e2', source: 'composite:c1', target: 'prose' },
+              { id: 'e3', source: 'prose', target: 'end' },
+            ],
+          },
           templates: [],
         }),
       /unknown_template/,
@@ -558,14 +578,13 @@ describe('agent-settings parse/validate', () => {
   it('rejects template with directed cycle', () => {
     assert.throws(
       () =>
-        parseAgentSettingsDocument({
+        parseAgentGraphDocument({
           schemaVersion: 1,
-          agentMode: 'on',
-          steps: [],
+          root: { nodes: [], edges: [] },
           templates: [
             {
               id: 'cyc',
-              steps: [
+              nodes: [
                 { kind: 'start' },
                 {
                   kind: 'branch',
@@ -620,7 +639,7 @@ describe('effective agent mode', () => {
   })
 
   it('sanitize invalid legacy steps to empty', () => {
-    const out = sanitizeAgentPipelineSteps([{ kind: 'prose' }], new Map())
+    const out = sanitizeAgentGraphNodes([{ kind: 'prose' }], new Map())
     assert.deepEqual(out, [])
   })
 
@@ -632,5 +651,73 @@ describe('effective agent mode', () => {
       g.edges,
     )
     assert.equal(policy.stages[0]?.offer[0]?.maxCalls, 1)
+  })
+})
+
+describe('effective agent graph (session overlay)', () => {
+  it('inherits global when no session field', () => {
+    const seed = seedMinimalAgentGraph()
+    const global = {
+      schemaVersion: AGENT_GRAPH_SCHEMA_VERSION,
+      root: { nodes: seed.nodes, edges: seed.edges },
+    }
+    const r = resolveEffectiveAgentGraph({}, global)
+    assert.equal(r.source, 'global')
+    assert.equal(r.graph.root.nodes.length, 3)
+  })
+
+  it('uses session override when present', () => {
+    const seed = seedMinimalAgentGraph()
+    const global = emptyAgentGraphDocument()
+    const session = {
+      agentGraph: {
+        root: { nodes: seed.nodes, edges: seed.edges },
+      },
+    }
+    const r = resolveEffectiveAgentGraph(session, global)
+    assert.equal(r.source, 'session')
+    assert.equal(r.graph.root.nodes.some((s) => s.kind === 'prose'), true)
+  })
+
+  it('null agentGraph key value falls back to global', () => {
+    const seed = seedMinimalAgentGraph()
+    const global = {
+      schemaVersion: AGENT_GRAPH_SCHEMA_VERSION,
+      root: { nodes: seed.nodes, edges: seed.edges },
+    }
+    const r = resolveEffectiveAgentGraph({ agentGraph: null }, global)
+    assert.equal(r.source, 'global')
+  })
+
+  it('invalid session graph throws (no silent global fallback)', () => {
+    const global = emptyAgentGraphDocument()
+    assert.throws(
+      () =>
+        resolveEffectiveAgentGraph(
+          {
+            agentGraph: {
+              root: { nodes: [{ kind: 'prose' }], edges: [] },
+            },
+          },
+          global,
+        ),
+      AgentSettingsValidationError,
+    )
+  })
+
+  it('empty session root throws (not a valid override)', () => {
+    const seed = seedMinimalAgentGraph()
+    const global = {
+      schemaVersion: AGENT_GRAPH_SCHEMA_VERSION,
+      root: { nodes: seed.nodes, edges: seed.edges },
+    }
+    assert.throws(
+      () =>
+        resolveEffectiveAgentGraph(
+          { agentGraph: { root: { nodes: [], edges: [] } } },
+          global,
+        ),
+      /session_agent_graph_empty/,
+    )
   })
 })

@@ -25,12 +25,12 @@ export function agentStepNodeId(step: AgentPipelineStepConfig): string {
 
 /** 默认种子：开始 → 正文 → 结束（非旧多工具默认链） */
 export function seedMinimalAgentGraph(): {
-  steps: AgentPipelineStepConfig[]
+  nodes: AgentPipelineStepConfig[]
   edges: AgentFlowEdgeConfig[]
   positions: AgentFlowPositions
 } {
   return {
-    steps: [{ kind: 'start' }, { kind: 'prose' }, { kind: 'end' }],
+    nodes: [{ kind: 'start' }, { kind: 'prose' }, { kind: 'end' }],
     edges: [
       { id: 'e-start-prose', source: 'start', target: 'prose' },
       { id: 'e-prose-end', source: 'prose', target: 'end' },
@@ -541,7 +541,7 @@ export function validateAgentGraphTemplate(
 ): void {
   const id = template.id?.trim()
   if (!id) throw new AgentSettingsValidationError('template_id_required')
-  const steps = template.steps
+  const steps = template.nodes
   if (!Array.isArray(steps) || steps.length === 0) {
     throw new AgentSettingsValidationError('template_steps_invalid')
   }
@@ -696,7 +696,7 @@ export function seedSampleBranchTemplate(): AgentGraphTemplate {
   return {
     id: 'sample-branch',
     title: 'Sample condition',
-    steps: [
+    nodes: [
       { kind: 'start' },
       {
         kind: 'branch',

@@ -658,6 +658,8 @@
       "newTemplateTitle": "Untitled subgraph",
       "importSampleTemplate": "Import sample subgraph",
       "editSubgraph": "Edit subgraph",
+      "addTemplateToPipeline": "Add to pipeline",
+      "deleteTemplate": "Delete subgraph template",
       "editComposite": "Edit composite node",
       "fieldTemplateId": "Template",
       "templateEditorHint": "Subgraphs need Start and End; no prose, fork/join, or nested composites.",

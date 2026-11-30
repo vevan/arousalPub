@@ -613,18 +613,24 @@ function importSampleTemplate() {
   })
 }
 
-function addCompositeNode() {
+function addCompositeNode(templateId?: string) {
   if (localTemplates.value.length === 0) {
     errorText.value = t('settings.agent.errNeedTemplateFirst')
     return
   }
+  const tid =
+    (typeof templateId === 'string' && templateId.trim()) ||
+    localTemplates.value[localTemplates.value.length - 1]!.id
+  if (!localTemplates.value.some((x) => x.id === tid)) {
+    errorText.value = t('settings.agent.errUnknownTemplate', { name: tid })
+    return
+  }
   ensureSkeleton()
   const id = `cp_${Date.now().toString(36)}`
-  const templateId = localTemplates.value[localTemplates.value.length - 1]!.id
   const step: AgentPipelineStepConfig = {
     kind: 'composite',
     id,
-    templateId,
+    templateId: tid,
   }
   const next = [...localSteps.value, step]
   const positions = placeStep(step)
@@ -635,6 +641,45 @@ function addCompositeNode() {
     steps: next,
     edges: localEdges.value,
     positions,
+    templates: localTemplates.value,
+  })
+}
+
+function removeTemplate(templateId: string) {
+  const tid = templateId.trim()
+  if (!tid) return
+  if (drillOpen.value && drillTemplateId.value === tid) {
+    drillOpen.value = false
+    drillTemplateId.value = null
+  }
+  const templates = localTemplates.value.filter((x) => x.id !== tid)
+  const removedCompositeIds = new Set(
+    localSteps.value
+      .filter(
+        (s): s is Extract<AgentPipelineStepConfig, { kind: 'composite' }> =>
+          s.kind === 'composite' && s.templateId === tid,
+      )
+      .map((s) => stepNodeId(s)),
+  )
+  const steps = localSteps.value.filter(
+    (s) => !(s.kind === 'composite' && s.templateId === tid),
+  )
+  const edges = localEdges.value.filter(
+    (e) =>
+      !removedCompositeIds.has(e.source) && !removedCompositeIds.has(e.target),
+  )
+  const positions = { ...localPositions.value }
+  for (const nid of removedCompositeIds) delete positions[nid]
+  localTemplates.value = templates
+  localSteps.value = steps
+  localEdges.value = edges
+  localPositions.value = positions
+  stepsDirty.value = true
+  void persistGraph({
+    steps,
+    edges,
+    positions,
+    templates,
   })
 }
 
@@ -1222,7 +1267,7 @@ function resetToDefaultPipeline() {
                           size="small"
                           variant="text"
                           :disabled="saving || localTemplates.length === 0"
-                          @click="addCompositeNode"
+                          @click="addCompositeNode()"
                         />
                       </template>
                     </v-list-item>
@@ -1272,12 +1317,28 @@ function resetToDefaultPipeline() {
                       <v-list-item-subtitle>{{ tpl.id }}</v-list-item-subtitle>
                       <template #append>
                         <v-btn
+                          icon="mdi-plus"
+                          size="small"
+                          variant="text"
+                          :disabled="saving"
+                          :title="$t('settings.agent.addTemplateToPipeline')"
+                          @click="addCompositeNode(tpl.id)"
+                        />
+                        <v-btn
                           icon="mdi-pencil-outline"
                           size="small"
                           variant="text"
                           :disabled="saving"
                           :title="$t('settings.agent.editSubgraph')"
                           @click="openDrillDown(tpl.id)"
+                        />
+                        <v-btn
+                          icon="mdi-delete-outline"
+                          size="small"
+                          variant="text"
+                          :disabled="saving"
+                          :title="$t('settings.agent.deleteTemplate')"
+                          @click="removeTemplate(tpl.id)"
                         />
                       </template>
                     </v-list-item>
@@ -1743,20 +1804,23 @@ function resetToDefaultPipeline() {
             {{ $t('settings.agent.closeGraphEditor') }}
           </v-btn>
         </v-toolbar>
-        <v-alert
+        <div
           v-if="drillError"
-          type="error"
-          density="compact"
-          variant="tonal"
-          class="ma-3 mb-0"
-          closable
-          @click:close="drillError = ''"
+          class="agent-graph-dialog__drill-error"
+          role="alert"
         >
-          {{ drillError }}
-        </v-alert>
+          <span class="agent-graph-dialog__drill-error-text">{{ drillError }}</span>
+          <v-btn
+            icon="mdi-close"
+            size="x-small"
+            variant="text"
+            :aria-label="$t('settings.agent.closeGraphEditor')"
+            @click="drillError = ''"
+          />
+        </div>
         <div class="agent-graph-dialog__body">
-          <aside class="agent-graph-dialog__side">
-            <v-list density="compact">
+          <aside class="agent-graph-dialog__tools agent-graph-dialog__tools--drill">
+            <v-list density="compact" class="agent-graph-dialog__drill-list">
               <v-list-subheader>
                 {{ $t('settings.agent.paletteSystem') }}
               </v-list-subheader>
@@ -1852,7 +1916,7 @@ function resetToDefaultPipeline() {
                 </template>
               </v-list-item>
             </v-list>
-            <p class="text-caption text-medium-emphasis pa-3">
+            <p class="agent-graph-dialog__drill-hint">
               {{ $t('settings.agent.templateEditorHint') }}
             </p>
           </aside>
@@ -1884,32 +1948,95 @@ function resetToDefaultPipeline() {
   height: 100%;
   max-height: 100%;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.agent-graph-dialog > .v-toolbar {
+  flex: 0 0 auto;
+}
+.agent-graph-dialog__drill-error {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0.35rem 0.75rem 0;
+  padding: 0.25rem 0.35rem 0.25rem 0.6rem;
+  border-radius: 0.35rem;
+  background: rgba(var(--v-theme-error), 0.16);
+  color: rgb(var(--v-theme-error));
+  font-size: 0.8125rem;
+  line-height: 1.3;
+}
+.agent-graph-dialog__drill-error-text {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .agent-graph-dialog__body {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: row;
-  gap: 0.75rem;
-  padding: 0.75rem 1rem 1rem;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem 0.75rem;
   box-sizing: border-box;
 }
+.agent-graph-dialog__tools--drill {
+  overflow: hidden;
+}
+.agent-graph-dialog__tools--drill :deep(.v-list-item) {
+  min-height: 2.35rem;
+  padding-inline: 0.35rem;
+  padding-block: 0.35rem;
+  margin-block: 0.15rem;
+}
+.agent-graph-dialog__tools--drill :deep(.v-list-item-title) {
+  font-size: 0.875rem;
+  line-height: 1.3;
+  white-space: normal;
+}
+.agent-graph-dialog__tools--drill :deep(.v-list-subheader) {
+  min-height: 1.5rem;
+  padding: 0.2rem 0.4rem;
+  font-size: 0.75rem;
+}
+.agent-graph-dialog__drill-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 !important;
+}
+.agent-graph-dialog__drill-hint {
+  flex: 0 0 auto;
+  margin: 0.35rem 0 0;
+  padding: 0.25rem 0.15rem 0;
+  font-size: 0.7rem;
+  line-height: 1.25;
+  color: rgba(var(--v-theme-on-surface), 0.55);
+}
 .agent-graph-dialog__tools {
-  width: 17rem;
-  flex: 0 0 17rem;
+  width: 22.5rem;
+  flex: 0 0 22.5rem;
   min-height: 0;
   display: flex;
   flex-direction: column;
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   border-radius: 0.5rem;
-  padding: 0.75rem;
+  padding: 0.5rem 0.5rem 0.4rem;
   box-sizing: border-box;
+}
+.agent-graph-dialog__tools > .text-subtitle-2 {
+  margin-bottom: 0.25rem !important;
+}
+.agent-graph-dialog__tools > .text-caption {
+  margin-bottom: 0.35rem !important;
+  line-height: 1.25;
 }
 .agent-graph-dialog__tool-search {
   flex: 0 0 auto;
   align-self: stretch;
   width: 100%;
   max-width: 100%;
+  margin-bottom: 0.35rem !important;
 }
 .agent-graph-dialog__tool-search :deep(.v-input__control) {
   height: auto;
@@ -1918,12 +2045,61 @@ function resetToDefaultPipeline() {
 .agent-graph-dialog__tool-search :deep(.v-field) {
   width: 100%;
   height: auto;
-  min-height: 2.25rem;
+  min-height: 2rem;
 }
 .agent-graph-dialog__palette {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+}
+.agent-graph-dialog__palette :deep(.v-expansion-panel-title) {
+  min-height: 2rem;
+  padding: 0.35rem 0.5rem;
+  font-size: 0.8125rem;
+}
+.agent-graph-dialog__palette :deep(.v-expansion-panel-text__wrapper) {
+  padding: 0.15rem 0.25rem 0.35rem;
+}
+.agent-graph-dialog__palette :deep(.v-list) {
+  padding: 0;
+}
+.agent-graph-dialog__palette :deep(.v-list-subheader) {
+  min-height: 1.5rem;
+  padding: 0.2rem 0.4rem;
+  font-size: 0.75rem;
+}
+.agent-graph-dialog__palette :deep(.v-list-item) {
+  min-height: 2.35rem;
+  padding-inline: 0.35rem;
+  padding-block: 0.35rem;
+  margin-block: 0.15rem;
+}
+.agent-graph-dialog__palette :deep(.v-list-item-title) {
+  font-size: 0.875rem;
+  line-height: 1.3;
+  white-space: normal;
+}
+.agent-graph-dialog__palette :deep(.v-list-item-subtitle) {
+  font-size: 0.7rem;
+  line-height: 1.2;
+  opacity: 0.75;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+}
+.agent-graph-dialog__palette :deep(.v-list-item__append) {
+  margin-inline-start: 0.25rem;
+  gap: 0;
+}
+.agent-graph-dialog__palette :deep(.v-list-item__append .v-btn) {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.agent-graph-dialog__palette :deep(.v-divider) {
+  margin-block: 0.25rem !important;
 }
 .agent-graph-dialog__canvas-wrap {
   flex: 1 1 auto;

@@ -658,6 +658,8 @@
       "newTemplateTitle": "未命名子图",
       "importSampleTemplate": "导入样例子图",
       "editSubgraph": "编辑子图",
+      "addTemplateToPipeline": "添加到流水线",
+      "deleteTemplate": "删除子图模板",
       "editComposite": "编辑复合节点",
       "fieldTemplateId": "引用模板",
       "templateEditorHint": "子图须含开始与结束；不可放正文、扇出/汇合或嵌套复合节点。",

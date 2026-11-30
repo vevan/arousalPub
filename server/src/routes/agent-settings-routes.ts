@@ -3,13 +3,11 @@
  */
 
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import type { FastifyInstance } from 'fastify'
 import { ApiErrorCodes } from '../api-error-codes.js'
 import { getCurrentUserId } from '../user-context.js'
 import {
   AgentSettingsValidationError,
-  getAgentSettingsPath,
   parseAgentSettingsDocument,
   readAgentSettingsDocument,
   writeAgentSettingsDocument,
@@ -52,22 +50,6 @@ export function registerAgentSettingsRoutes(app: FastifyInstance): void {
       const nodesCatalog = await collectAgentNodeCatalog(userId)
       const phaseByTool = catalogPhaseByTool(tools)
 
-      /** 旧 settings 袋含 steps 等：G1 已忽略；仅提示，不双读 */
-      let ignoredLegacyAgentSteps = false
-      try {
-        const settingsPath = getAgentSettingsPath(userId)
-        if (existsSync(settingsPath)) {
-          const raw = JSON.parse(await readFile(settingsPath, 'utf8')) as {
-            steps?: unknown
-          }
-          if (Array.isArray(raw.steps) && raw.steps.length > 0) {
-            ignoredLegacyAgentSteps = true
-          }
-        }
-      } catch {
-        /* ignore probe */
-      }
-
       let graph: AgentGraphDocument
       let graphInvalid: string | undefined
       try {
@@ -88,7 +70,6 @@ export function registerAgentSettingsRoutes(app: FastifyInstance): void {
             usingDefaultPipeline: true,
             graphInvalid: true,
             graphInvalidDetail: graphInvalid,
-            ignoredLegacyAgentSteps,
             effectiveNodes: seed.nodes,
             effectiveEdges: seed.edges,
             effectivePositions: seed.positions,
@@ -146,7 +127,6 @@ export function registerAgentSettingsRoutes(app: FastifyInstance): void {
         tools,
         nodes: nodesCatalog,
         usingDefaultPipeline: usingMinimalSeed,
-        ignoredLegacyAgentSteps,
         effectiveNodes,
         effectiveEdges,
         effectivePositions,

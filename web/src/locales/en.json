@@ -1261,6 +1261,7 @@
     "turnAuditAgentStopReason": "Stop reason",
     "turnAuditAgentStepCount": "Steps",
     "turnAuditAgentStepTitle": "Step {n}",
+    "turnAuditAgentArm": "arm {id}",
     "turnAuditAgentNoTools": "Model did not request tools this step (tools were offered; see above)",
     "turnAuditAgentToolsOffered": "Offered",
     "turnAuditAgentToolOk": "ok",

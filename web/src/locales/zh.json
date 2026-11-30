@@ -1261,6 +1261,7 @@
     "turnAuditAgentStopReason": "结束原因",
     "turnAuditAgentStepCount": "步数",
     "turnAuditAgentStepTitle": "步骤 {n}",
+    "turnAuditAgentArm": "并行臂 {id}",
     "turnAuditAgentNoTools": "模型本步未请求工具（已提供 tools，见上方「已提供」）",
     "turnAuditAgentToolsOffered": "已提供",
     "turnAuditAgentToolOk": "成功",

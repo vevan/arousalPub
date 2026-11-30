@@ -52,7 +52,13 @@ export type GraphRunParallelArmsFn = (spec: {
   maxStepsPerArm: number
 }) => Promise<
   | { ok: true; results: SubAgentArmResult[]; stepsUsedTotal: number }
-  | { ok: false; code: string; detail?: string; results?: SubAgentArmResult[] }
+  | {
+      ok: false
+      code: string
+      detail?: string
+      results: SubAgentArmResult[]
+      stepsUsedTotal?: number
+    }
 >
 
 function singleOut(
@@ -421,11 +427,18 @@ export function createAgentGraphRuntime(opts: {
           arms: collected.arms,
           maxStepsPerArm,
         })
+        // 成功或失败都挂 pending，供审计 drain（失败臂亦可能有部分轨迹）
+        if (ran.results.length > 0) {
+          pendingForkJoinResults = ran.results
+        }
         if (!ran.ok) {
+          stepsConsumed +=
+            typeof ran.stepsUsedTotal === 'number'
+              ? ran.stepsUsedTotal
+              : ran.results.reduce((a, r) => a + r.stepsUsed, 0)
           latchFault(ran.code)
           return
         }
-        pendingForkJoinResults = ran.results
         stepsConsumed += ran.stepsUsedTotal
         completedForkIds.add(forkId)
         // 跳过臂节点：游标落到 join 再向下

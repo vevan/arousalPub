@@ -249,11 +249,20 @@ export async function runChatAgentLoop(
   const requiredSearchToolNames = conversationId
     ? [...(await resolveRequiredCoreSearchToolNames(conversationId))]
     : []
+  /** 并行臂完整审计步（合并进返回的 result.steps） */
+  const forkAuditSteps: import('./types.js').AgentLoopStepTrace[] = []
 
   const absorbForkToolSuccesses = (
     results: import('./agent-subagent-types.js').SubAgentArmResult[],
   ): void => {
     for (const r of results) {
+      for (const s of r.auditSteps) {
+        forkAuditSteps.push({
+          ...s,
+          armId: r.armId,
+          tools: s.tools?.map((t) => ({ ...t })),
+        })
+      }
       for (const t of r.toolSummaries) {
         if (!t.ok) continue
         const name = t.name.trim()
@@ -261,6 +270,19 @@ export async function runChatAgentLoop(
         const idx = requiredSearchToolNames.indexOf(name)
         if (idx >= 0) requiredSearchToolNames.splice(idx, 1)
       }
+    }
+  }
+
+  /** runtime.settlePending 直调后：drain 审计；仅无 fault 时注入 join 摘要 */
+  const drainForkAfterSettle = (): void => {
+    const forkResults = graphRuntime?.drainForkJoinResults()
+    if (!forkResults?.length) return
+    absorbForkToolSuccesses(forkResults)
+    if (!runtime.settleFault?.()) {
+      forkLive.getMessages().push({
+        role: 'user',
+        content: formatForkJoinArmResultsUserMessage(forkResults),
+      })
     }
   }
 
@@ -446,7 +468,11 @@ export async function runChatAgentLoop(
           runNode,
           runParallelArms: async (spec) => {
             if (!forkLive.complete) {
-              return { ok: false as const, code: 'fork_runner_missing' }
+              return {
+                ok: false as const,
+                code: 'fork_runner_missing',
+                results: [],
+              }
             }
             const remaining =
               graphRuntime?.parentStepsRemaining() ?? parentMaxSteps
@@ -546,28 +572,32 @@ export async function runChatAgentLoop(
     : undefined
 
   await runtime.settlePending()
+  // 无论成功/fault：先 drain 扇出轨迹（失败臂也要进审计）
+  if (graphRuntime) {
+    const earlyFork = graphRuntime.drainForkJoinResults()
+    if (earlyFork?.length) {
+      absorbForkToolSuccesses(earlyFork)
+      const settleFaultPeek = runtime.settleFault?.()
+      // 仅成功汇合时注入模型可见摘要；fault 时仍保留 audit steps
+      if (!settleFaultPeek) {
+        seeded.push({
+          role: 'user',
+          content: formatForkJoinArmResultsUserMessage(earlyFork),
+        })
+      }
+    }
+  }
   const settleFault0 = runtime.settleFault?.()
   if (settleFault0) {
     return {
       ok: false,
       content: '',
       messages: seeded,
-      steps: [],
+      steps: [...forkAuditSteps],
       stopReason: 'graph_invalid',
       errorCode: 'graph_invalid',
       errorDetail: settleFault0,
       toolsOffered: toolNames,
-    }
-  }
-  // 初始 settle 可能已跑完 fork：注入汇合结果
-  if (graphRuntime) {
-    const earlyFork = graphRuntime.drainForkJoinResults()
-    if (earlyFork?.length) {
-      absorbForkToolSuccesses(earlyFork)
-      seeded.push({
-        role: 'user',
-        content: formatForkJoinArmResultsUserMessage(earlyFork),
-      })
     }
   }
 
@@ -578,15 +608,7 @@ export async function runChatAgentLoop(
     resolveToolChoice: () => runtime.toolChoice(),
     settlePending: async () => {
       await runtime.settlePending()
-      // fork 可能在 tool 成功后的 settle 完成：立刻注入，勿等到下一步 prepare
-      const forkResults = graphRuntime?.drainForkJoinResults()
-      if (forkResults?.length) {
-        absorbForkToolSuccesses(forkResults)
-        forkLive.getMessages().push({
-          role: 'user',
-          content: formatForkJoinArmResultsUserMessage(forkResults),
-        })
-      }
+      drainForkAfterSettle()
     },
     pipelineFault: useGraphRuntime
       ? () => runtime.settleFault?.() ?? null
@@ -669,6 +691,7 @@ export async function runChatAgentLoop(
             runtime.onToolFailure(name, out.code)
           }
           await runtime.settlePending()
+          drainForkAfterSettle()
           params.onActivity?.()
           return out
         }
@@ -680,6 +703,7 @@ export async function runChatAgentLoop(
       if (turn.content.trim() && runtime.currentStage().kind === 'prose') {
         runtime.onProseCommitted()
         await runtime.settlePending()
+        drainForkAfterSettle()
       }
       params.onStep?.({
         stepIndex: input.stepIndex,
@@ -690,13 +714,18 @@ export async function runChatAgentLoop(
       return turn
     },
   })
-  return { ...result, toolsOffered: toolNames }
+  // 扇出臂工具轨迹并入审计 steps（主 loop 本身看不到子 loop）
+  const steps =
+    forkAuditSteps.length > 0
+      ? [...forkAuditSteps, ...result.steps]
+      : result.steps
+  return { ...result, steps, toolsOffered: toolNames }
 }
 
 /** 把进度事件写成 reasoning SSE，并累加全文（供落盘） */
 export function emitAgentProgressAsReasoning(
   out: { write: (chunk: string) => unknown; destroyed?: boolean },
-  ev: AgentLoopProgressEvent,
+  ev: AgentLoopProgressEvent & { armId?: string },
   acc: { text: string },
 ): void {
   const chunk = formatProgressReasoningChunk(ev)
@@ -714,6 +743,7 @@ export function emitAgentProgressAsReasoning(
       formatArousalAgentSseLine({
         phase: ev.type,
         stepIndex: ev.stepIndex,
+        ...(ev.armId ? { armId: ev.armId } : {}),
         ...(ev.type === 'tool_calls'
           ? { toolNames: ev.tools.map((t) => t.name) }
           : ev.type === 'tool_result'

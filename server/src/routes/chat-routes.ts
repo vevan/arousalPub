@@ -2119,6 +2119,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
         steps: result.steps.map((s) => ({
           stepIndex: s.stepIndex,
           finishReason: s.finishReason,
+          ...(s.armId ? { armId: s.armId } : {}),
           tools: (s.tools ?? []).map((t) => ({
             name: t.name,
             argumentsPreview: previewAgentToolText(
@@ -2141,6 +2142,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
         result.steps.map((s) => ({
           stepIndex: s.stepIndex,
           finishReason: s.finishReason,
+          ...(s.armId ? { armId: s.armId } : {}),
           toolNames: s.toolNames,
           tools: (s.tools ?? []).map((t) => ({
             name: t.name,

@@ -69,6 +69,7 @@ export async function runSubAgentArm(opts: {
       stepsUsed: 0,
       errorCode: 'fork_arm_empty',
       toolSummaries: [],
+      auditSteps: [],
     }
   }
 
@@ -106,6 +107,7 @@ export async function runSubAgentArm(opts: {
       errorCode: 'graph_settle_stuck',
       errorDetail: settleFault0,
       toolSummaries: [],
+      auditSteps: [],
     }
   }
 
@@ -117,6 +119,7 @@ export async function runSubAgentArm(opts: {
       content: '',
       stepsUsed: 0,
       toolSummaries: [],
+      auditSteps: [],
     }
   }
 
@@ -185,7 +188,14 @@ export async function runSubAgentArm(opts: {
   })
 
   const toolSummaries: SubAgentArmToolSummary[] = []
-  for (const step of result.steps) {
+  const auditSteps: import('./types.js').AgentLoopStepTrace[] = result.steps.map(
+    (s) => ({
+      ...s,
+      armId,
+      tools: s.tools?.map((t) => ({ ...t })),
+    }),
+  )
+  for (const step of auditSteps) {
     for (const t of step.tools ?? []) {
       const name = t.name?.trim()
       if (!name) continue
@@ -206,6 +216,7 @@ export async function runSubAgentArm(opts: {
       errorCode: result.errorCode ?? result.stopReason,
       errorDetail: result.errorDetail,
       toolSummaries,
+      auditSteps,
     }
   }
 
@@ -215,6 +226,7 @@ export async function runSubAgentArm(opts: {
     content: result.content,
     stepsUsed: Math.max(stepsUsed, result.steps.length),
     toolSummaries,
+    auditSteps,
   }
 }
 
@@ -235,7 +247,13 @@ export async function runSubAgentArmsParallel(opts: {
   onProgress?: (ev: AgentLoopProgressEvent & { armId: string }) => void
 }): Promise<
   | { ok: true; results: SubAgentArmResult[]; stepsUsedTotal: number }
-  | { ok: false; code: string; detail?: string; results: SubAgentArmResult[] }
+  | {
+      ok: false
+      code: string
+      detail?: string
+      results: SubAgentArmResult[]
+      stepsUsedTotal?: number
+    }
 > {
   const n = opts.arms.length
   if (n < 2) {
@@ -310,6 +328,7 @@ export async function runSubAgentArmsParallel(opts: {
         stepsUsed: 0,
         errorCode: 'cancelled',
         toolSummaries: [],
+        auditSteps: [],
       } satisfies SubAgentArmResult),
   )
   const stepsUsedTotal = filled.reduce((a, r) => a + r.stepsUsed, 0)
@@ -320,6 +339,7 @@ export async function runSubAgentArmsParallel(opts: {
       code: failed.errorCode ?? 'fork_arm_failed',
       detail: failed.errorDetail ?? failed.armId,
       results: filled,
+      stepsUsedTotal,
     }
   }
   return { ok: true, results: filled, stepsUsedTotal }

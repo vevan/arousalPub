@@ -728,6 +728,14 @@ describe('agent graph runtime G6 fork/join', () => {
     assert.equal(armToolCalls.get('lore_search'), 1)
     assert.equal(armToolCalls.get('knowledge_search'), 1)
     assert.equal(armToolCalls.get('memory_search'), 1)
+    // 审计：每臂须带完整 tool 轨迹（args/result），供 Agent 审计面板
+    for (const r of drained!) {
+      assert.ok(r.auditSteps.length >= 1, `arm ${r.armId} missing auditSteps`)
+      const tools = r.auditSteps.flatMap((s) => s.tools ?? [])
+      assert.ok(tools.some((t) => t.ok === true && t.name))
+      assert.ok(tools.every((t) => typeof t.arguments === 'string'))
+      assert.equal(r.auditSteps.every((s) => s.armId === r.armId), true)
+    }
 
     let modelCalls = 0
     const result = await runAgentLoop({
@@ -781,10 +789,53 @@ describe('agent graph runtime G6 fork/join', () => {
         ok: false as const,
         code: 'fork_arm_failed',
         detail: 'arm knowledge failed',
+        results: [
+          {
+            armId: 'arm-ok',
+            ok: true,
+            content: '',
+            stepsUsed: 1,
+            toolSummaries: [
+              { name: 'lore_search', ok: true, contentPreview: '{}' },
+            ],
+            auditSteps: [
+              {
+                stepIndex: 0,
+                finishReason: 'tool_calls' as const,
+                toolNames: ['lore_search'],
+                contentChars: 0,
+                armId: 'arm-ok',
+                tools: [
+                  {
+                    name: 'lore_search',
+                    arguments: '{}',
+                    result: '{}',
+                    ok: true,
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            armId: 'arm-fail',
+            ok: false,
+            content: '',
+            stepsUsed: 1,
+            errorCode: 'tool_error',
+            toolSummaries: [],
+            auditSteps: [],
+          },
+        ],
+        stepsUsedTotal: 2,
       }),
     })
     await rt.settlePending()
     assert.equal(rt.settleFault?.(), 'fork_arm_failed')
+    // 失败仍可 drain 已完成臂的审计轨迹
+    const drained = rt.drainForkJoinResults()
+    assert.ok(drained)
+    assert.equal(drained!.length, 2)
+    assert.ok(drained!.some((r) => r.auditSteps.some((s) => s.tools?.length)))
   })
 
   it('quota: insufficient parent steps → fork_quota_exhausted', async () => {
@@ -827,6 +878,7 @@ describe('agent graph runtime G6 fork/join', () => {
           ok: false as const,
           code: 'fork_arm_failed',
           detail: 'boom',
+          results: [],
         }
       },
     })

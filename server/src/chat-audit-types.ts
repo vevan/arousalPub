@@ -169,6 +169,8 @@ export interface AgentAuditStep {
   stepIndex: number
   finishReason?: string
   tools: AgentAuditToolTrace[]
+  /** 并行子 agent 臂 id；缺省 = 主 cursor loop */
+  armId?: string
 }
 
 export interface AgentAudit {

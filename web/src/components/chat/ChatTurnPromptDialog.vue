@@ -559,12 +559,18 @@ const historyTurnRanges = computed(() =>
                     </tbody>
                   </v-table>
                   <section
-                    v-for="step in agentAudit.steps"
-                    :key="step.stepIndex"
+                    v-for="(step, si) in agentAudit.steps"
+                    :key="`${step.armId ?? 'main'}-${step.stepIndex}-${si}`"
                     class="agent-audit-step mb-4"
                   >
                     <h4 class="text-subtitle-2 mb-2">
                       {{ $t('chat.turnAuditAgentStepTitle', { n: step.stepIndex + 1 }) }}
+                      <span
+                        v-if="step.armId"
+                        class="text-medium-emphasis text-body-2 font-weight-regular"
+                      >
+                        · {{ $t('chat.turnAuditAgentArm', { id: step.armId }) }}
+                      </span>
                       <span
                         v-if="step.finishReason"
                         class="text-medium-emphasis text-body-2 font-weight-regular"

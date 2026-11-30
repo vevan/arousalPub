@@ -22,12 +22,18 @@
 - [ ] **地下城迷宫插件** — 5e 简易战斗、Canvas、**branchPath 隔离 state**、**战斗中 composer hold**、**进迷宫读迹录六维 / 战后 LLM 写回 TK**、catalog + HTML 编辑器、**`importBundle` + catalog-manifest**、叙事写入主对话的**插件区块**。见 `[DOC/devNotes/50](50-plugin-dungeon-maze-vision.md)` §3.4.5 · §3.5.1 · §3.7
 - [ ] **宿主 `host.assets.importBundle`** — zip → 临时目录完整解压/校验 → 整体替换 `assets/{bundleId}/` + **`onBundleImported`**；配套 `user-assets` 子路径 GET。见 `[DOC/devNotes/09](09-plugin-system-and-guidance-generate.md)` §8.8
 - [ ] **宿主对话流插件区块** — 通用第三类区块（非 user / assistant）；用于展示插件产出，默认不进 prompt。见 `[DOC/devNotes/09](09-plugin-system-and-guidance-generate.md)` §5.7
-- [ ] **Agent Runtime（循环 → 真 tools → 节点图）** — 宿主 generic：多步 agent loop、`tools`/`tool_calls` 注册表与 dispatch、插件注册 `nodeTypes` 的 DAG 执行器与配置壳；业务节点在插件。见 `[DOC/devNotes/53](53-agent-runtime-and-node-graph.md)` §17；分支 `agent`
-  - [x] **§17 定案（2026-11-27）** — 图为编排真相源；放弃线性 `stages[]` 反套；`@xyflow/vue`；子图用户手编 + 系统样例；下钻自研新层；fork/join 并行
-  - [x] **§17.9 / §17.10** — 节点调色板三分区；if/else 编辑器试点定案
-  - [~] **G2b–G2c** — 调色板三分区 + if/else 编辑落盘已接；执行求值仍见 G5
-  - [ ] **G1 / G3–G4** — Graph 落盘真相、下钻子图、链式执行器（见 `53` §17.7）
-  - [~] **§16.9 双列列表** — 已实现但 **不再作为长期中心**；由 G2 画布替换
+- [ ] **Agent Runtime（节点图后续）** — 宿主 generic；业务节点在插件。见 `[DOC/devNotes/53](53-agent-runtime-and-node-graph.md)` §17.7 / §17.12；分支 `agent`
+  - [x] **阶段 1–2** — agent loop、tools 注册/dispatch、核心检索 tools、会话 Agent 开关、读→正文→写相位、审计
+  - [x] **§17 定案 + G0 / G2 / G2b–G2d** — 图为编排真相源；Vue Flow 画布；调色板三分区；start/prose/end；branch 编辑落盘
+  - [x] **G5** — branch then/else 求值 + `kind:node` → `runNode` 图游标运行时
+  - [x] **G6** — fork/join 完整并行子 agent loop；扇出工具轨迹进 Agent 审计（`armId`）
+  - [~] **§16.9 双列列表** — 已实现但 **不再作为长期中心**（由画布替换）；会话仅覆盖 `agentMode`
+  - [ ] **G1** — 独立 `GraphDocument` 落盘（告别 steps 袋过渡态；禁止双写）
+  - [ ] **G3** — 下钻子图 `GraphTemplate` + 样例导入；调色板 composite
+  - [ ] **G4 收束** — 统一图游标为出站唯一路径；可选 HTTP 试跑 / 去掉线性 runtime 双路径
+  - [ ] **控制原语** — 循环（loop）节点；fork 臂内嵌套（后置）
+  - [ ] **会话图覆盖** — 会话稀疏覆盖图/steps（今日出站仍只用全局 `agent-settings.json`）
+  - [ ] **插件侧（非宿主 G 切片）** — 字段级 patch、大纲/润色等 `nodeTypes`；设置页上游试跑（后置）
 
 > ST 导入 Tab / 世界书 / 聊天记录 / M3 回归已关闭，见下方 **§文档**（2026-06～07 · `[DOC/devNotes/37](37-st-import-settings-tab.md)`）。
 

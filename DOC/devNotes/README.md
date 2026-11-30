@@ -17,7 +17,7 @@
 | 移动端兼容性 | [`33-mobile-compatibility.md`](33-mobile-compatibility.md)（**Phase 1 布局已落地**） |
 | 待办 | [`04-TODO.md`](04-TODO.md) |
 | 连接面板作用域重整 | [`52-connection-panel-scope.md`](52-connection-panel-scope.md)（**✅ P0 已实现**） |
-| Agent Runtime / 节点图 | [`53-agent-runtime-and-node-graph.md`](53-agent-runtime-and-node-graph.md)（**计划** · 循环 → tools → DAG） |
+| Agent Runtime / 节点图 | [`53-agent-runtime-and-node-graph.md`](53-agent-runtime-and-node-graph.md)（**G5/G6 已落地** · 下一刀 G3/G1 · §17.12） |
 | 通知中心 | [`40-notification-center.md`](40-notification-center.md)（**✅ 已完成** · NC0–NC-F1 + NC-F3）· 迁移验收 [`45`](45-notification-center-core-migration.md) §6.10 |
 
 ## 核心（01–08）
@@ -74,7 +74,7 @@
 | [`51`](51-hybrid-fts-icu-lindera.md) | ✅ **已归档**（2026-08-16） | **Hybrid FTS：ICU + Lindera**：`lindera` / `icu` 已接入；M6 对照后保留 `zh-jieba`；见 [`04`](04-TODO.md) §已归档 |
 | [`52`](52-graphify-rebuild-and-chat-list-optimization.md) | ✅ **已落地**（2026-08-17） | **图谱重建** + `chat-list-store` CL1–CL9；plugins 三环打断；旧 `server/graphify-out/` 清理；见 [`04`](04-TODO.md) §已归档 |
 | [`52`](52-connection-panel-scope.md) | ✅ **已实现** | **连接面板作用域**：基础连接仅全局预设；生成参数按对话 / 全局分域；双列模态（窄屏 Tab）；无 panel-live |
-| [`53`](53-agent-runtime-and-node-graph.md) | **§17 / §17.9–17.10** · 图真相源 · 调色板三分区 · if/else 试点 | **Agent**：节点调色板（系统/控制/插件）；branch 编辑落盘；执行求值待 G5 |
+| [`53`](53-agent-runtime-and-node-graph.md) | **§17 G5/G6 ✅** · 图游标 · fork/join · 扇出审计 | **Agent**：branch/`runNode`/并行子 loop 已出站；剩余 G3 子图、G1 GraphDocument、会话图覆盖、loop（§17.12） |
 | [`99`](99-android-apk-vision.md) | 💡 **极低优先级** | **Android 单机 APK 设想**：领域层迁移动端、SQLite 替 chunk、Portable Bundle 导入导出；无排期 |
 
 ## 已归档（勿再新建同级文档）

@@ -1,6 +1,6 @@
 # 53 · Agent Runtime / Tools / 节点图 — 实施计划
 
-> **状态**：**阶段 2 可验证** · **§17 节点图为编排真相源** · **§17.11 / G2d：开始·结束 + 边驱动主路径（零兼容旧线性默认链）** · **G5：branch then/else + kind:node `runNode` 图游标运行时** · **G6：fork/join 完整并行子 agent loop** · 线性 `AgentPipelinePolicy` / §16.9 双列列表 **放弃为长期中心** · 编辑器 `@xyflow/vue`
+> **状态**：**阶段 1–2 + §17 G0/G2/G2b–G2d/G5/G6 已落地** · 图游标出站（branch / node / fork·join）· 扇出审计 `armId` · 落盘仍为 steps 袋过渡态 · **下一刀：G3 子图 → G1 GraphDocument → 会话图覆盖 / loop** · 线性 pipeline **非**长期中心 · 编辑器 `@xyflow/vue` · 剩余清单 **§17.12**
 
 
 
@@ -29,7 +29,7 @@ cd server && node --import tsx --test test/agent-loop.test.ts test/agent-sse-too
 2. 关开关 → 确认自动召回恢复  
 3. 响应头 `X-Agent-Mode: on`；可选看 SSE `arousal.agent`  
 
-**未做（下一刀）**：节点图 DAG、字段级 trace.patch、大纲/润色节点。
+**未做（下一刀）**：见 **§17.12**（G3 子图、G1 `GraphDocument`、会话图覆盖、loop；插件侧字段级 patch / 大纲润色节点）。
 
 ---
 
@@ -678,13 +678,15 @@ flowchart LR
 | 2026-11-27 | §17.11：开始/结束节点；边驱动主路径；零兼容旧线性流水线；无边孤儿可调试 |
 | 2026-11-27 | G5：保存允许 branch 双出边；图游标运行时（then/else + runNode / prev_node_ok） |
 | 2026-11-30 | G6：fork/join 完整并行子 agent loop（`runSubAgentArmsParallel`）；调色板 Fork/Join；无 GraphDocument 迁移 |
+| 2026-11-30 | G6 审计：扇出臂 `auditSteps` 合并进 Agent 审计（`armId`）；fail-fast 仍保留部分轨迹 |
+| 2026-11-30 | §17.7 / §17.12 / `04-TODO`：勾选 G5–G6；列出剩余 G1/G3/G4/会话覆盖/loop |
 | 2026-11-24 | §16.9：定案 — 会话覆盖全局、非多预设单文档、模式开关实时切换 |
 
 ---
 
 ## 16. 读→正文→写相位与气泡流式（草案 · 2026-11-24）
 
-> **状态**：**草案**（讨论中 · 未实现相位机）。  
+> **状态**：**相位机已落地**（`tools[].phase` + `proseCommitted` / 图游标）；下文保留设计语境。画布与 fork 见 **§17**。  
 > **驱动力**：迹录工具模式要求 **读在正文前、写在正文后**（[`30`](30-plugin-trace-keeper.md) §2.3）；故「正文后出现 tool_calls」是一等公民，不能再当成泄漏边角清掉。  
 > **约束**：宿主 **generic**（DOC/41）；不得出现 `trace-keeper` id 或迹录字段算法。相位由 **manifest 声明的 tool 角色** 或 **通用 phase 标签** 驱动。
 
@@ -904,12 +906,13 @@ flowchart LR
 | **D · 会话覆盖** | **已做**：会话即时开关覆盖 + 「恢复全局」。**未做**：流水线 steps 会话稀疏覆盖（出站仍只用全局 steps） | C |
 | **E · 画布** | 真 DAG（并边/汇合） | 阶段 3；本草案 **不做** |
 
-#### 16.9.6 非目标（本草案）
+#### 16.9.6 非目标（本草案 · 历史）
 
-- 自由连线画布、并行边、子 agent 配额  
+> §16.9 双列列表已非中心；画布 / fork·join / 子 agent 配额见 **§17**（G2/G5/G6 已做）。下列仅约束「双列列表草案本身」曾声明的非目标。
+
 - **多套 Agent 流水线预设**（`presets[]` / `activePresetId`）  
 - 宿主内嵌某插件专用设置面板（插件仍用现有 `settingsSchema`）  
-- 在设置页跑真实 upstream 调试（可后置「试跑」）
+- 在设置页跑真实 upstream 调试（可后置「试跑」；仍属后置）
 
 #### 16.9.7 已定案（原待拍板）
 
@@ -1026,18 +1029,18 @@ GraphDocument
 
 ### 17.7 交付切片（替换原 §16.9 E）
 
-| 切片 | 内容 |
-|------|------|
-| **G0 · 文档** | 本 §17 定案（本切片） |
-| **G1 · 域 schema + 落盘** | 图语义落盘（过渡期仍 `steps` 袋 + `edges` + `positions`）；**废除** `steps` 下标=执行序；校验见 §17.11 |
-| **G2 · 画布 UI** | 设置页 Vue Flow：调色板 + 主图画布；链式编辑可先用 |
-| **G2b · 调色板三分区** | 「节点」替代「工具」；系统 / 控制 / 插件折叠块（§17.9） |
-| **G2c · if/else 试点** | 控制节点 `branch`（if/else）编辑器 + 落盘；执行器完整语义见 G5（§17.10） |
-| **G2d · 开始/结束 + 边驱动** | 固定 `start`/`end`；最小路径 Start↝Prose↝End；孤儿合法；出站按主路径编译（§17.11） |
-| **G3 · 下钻子图** | 新层编辑 `GraphTemplate`；样例导入 |
-| **G4 · 执行器 v0** | 主路径图出站替换线性 stages 真相（可暂编译为 loop stages） |
-| **G5 · branch 执行** | ✅ 条件边求值 + `runNode`；`createAgentGraphRuntime` / `dispatchAgentNodeCall`；样例互斥 write |
-| **G6 · fork/join** | ✅ 并行完整子 agent loop；`runSubAgentArmsParallel` + 图游标 settle；调色板 Fork/Join |
+| 切片 | 状态 | 内容 |
+|------|------|------|
+| **G0 · 文档** | ✅ | 本 §17 定案 |
+| **G1 · 域 schema + 落盘** | ⏳ 过渡 | 语义已落地于 `steps` 袋 + `edges` + `positions`（下标≠序）；**独立 `GraphDocument` 文件仍属后续**（§17.11 / §17.12） |
+| **G2 · 画布 UI** | ✅ | 设置页 Vue Flow：调色板 + 主图画布 |
+| **G2b · 调色板三分区** | ✅ | 系统 / 控制 / 插件折叠块（§17.9） |
+| **G2c · if/else 试点** | ✅ | `branch` 编辑 + 落盘；执行见 G5（§17.10） |
+| **G2d · 开始/结束 + 边驱动** | ✅ | `start`/`end`；Start↝Prose↝End；孤儿合法（§17.11） |
+| **G3 · 下钻子图** | ☐ | 新层编辑 `GraphTemplate`；样例导入；composite |
+| **G4 · 执行器收束** | ~ | 图游标已覆盖 branch/node/fork（G5/G6）；待统一为出站唯一路径、可选试跑 API、去掉线性双路径 |
+| **G5 · branch 执行** | ✅ | 条件边求值 + `runNode`；`createAgentGraphRuntime` / `dispatchAgentNodeCall` |
+| **G6 · fork/join** | ✅ | 并行完整子 agent loop；扇出审计 `armId`；调色板 Fork/Join |
 
 ### 17.8 非目标（本定案不承诺）
 
@@ -1136,4 +1139,23 @@ start ──▶ prose ──▶ end
 - `positions` = 布局  
 
 完整独立 `GraphDocument` 文件形态仍属 G1 后续；本切片先定语义，不为旧 `steps` 序做读盘兼容。
+
+### 17.12 剩余 TODO（2026-11-30）
+
+> 与 [`04-TODO`](04-TODO.md) P2「Agent Runtime」对齐。建议顺序：**G3 → G1 → 会话图覆盖 / loop → G4 收束**；插件业务节点不挡宿主切片。
+
+| 优先级 | 项 | 说明 |
+|--------|-----|------|
+| **P0 下一刀** | **G3 下钻子图** | `GraphTemplate`；自研下钻层（第二 Vue Flow）；样例导入；调色板 `composite`；宿主禁止产品复合节点 |
+| **P0** | **G1 `GraphDocument`** | 独立图文档落盘；一次切离 steps 袋；禁止 steps↔graph 双写 |
+| **P1** | **会话图覆盖** | 会话稀疏覆盖图（今日仅 `agentMode`；出站图仍全局） |
+| **P1** | **loop 控制节点** | 调色板「循环」；执行语义另定（次数 / 条件退出） |
+| **P1** | **G4 收束** | 图游标为出站唯一路径；线性 `createAgentPipelineRuntime` 仅无 branch/node/fork 图或删除；可选 `POST …/agent-graphs/:id/run` 试跑 |
+| **P2** | fork 臂内嵌套 | 臂上再 branch/fork（G6 v1 禁止） |
+| **P2** | join 策略扩展 | 非仅 `wait: all`；optional 前驱 |
+| **P2 · 插件** | 字段级 patch | 如迹录字段级 merge（插件 tool，非宿主算法） |
+| **P2 · 插件** | 大纲 / 润色节点 | 插件 `nodeTypes` |
+| **后置** | 自由派活改图、历史回放 tool 消息、设置页真实上游试跑、群聊每 speaker 绑图 | 见 §10.3 / §17.8 |
+
+**已勾选（勿再当缺口）**：G0、G2/G2b–G2d、G5、G6（含扇出审计）、阶段 1–2 loop/tools/相位。
 

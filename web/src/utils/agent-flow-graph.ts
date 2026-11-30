@@ -262,6 +262,40 @@ export function validateMainPathLocal(
   if (!reachable.has('prose')) return { error: 'errProseNotOnPath' }
   if (!reachable.has('end')) return { error: 'errGraphPathBroken' }
 
+  for (const id of reachable) {
+    const step = byId.get(id)
+    if (!step || step.kind !== 'branch') continue
+    const outEdges = outs.get(id) ?? []
+    if (outEdges.length === 0) return { error: 'errBranchNoOuts' }
+    if (outEdges.length === 2) {
+      const thenN = outEdges.filter((e) => e.sourceHandle === 'then').length
+      const elseN = outEdges.filter((e) => e.sourceHandle === 'else').length
+      if (thenN !== 1 || elseN !== 1) return { error: 'errBranchHandlesRequired' }
+    }
+  }
+
+  const color = new Map<string, 0 | 1 | 2>()
+  const visit = (u: string): string | null => {
+    color.set(u, 1)
+    for (const e of outs.get(u) ?? []) {
+      if (!reachable.has(e.target)) continue
+      const c = color.get(e.target) ?? 0
+      if (c === 1) return 'errGraphCycle'
+      if (c === 0) {
+        const err = visit(e.target)
+        if (err) return err
+      }
+    }
+    color.set(u, 2)
+    return null
+  }
+  for (const id of reachable) {
+    if ((color.get(id) ?? 0) === 0) {
+      const err = visit(id)
+      if (err) return { error: err }
+    }
+  }
+
   const fromProse = new Set<string>()
   const q2 = ['prose']
   fromProse.add('prose')

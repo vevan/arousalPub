@@ -57,8 +57,9 @@ function pickBranchEdge(
   if (list.length === 1) return list[0]
   const thenE = list.find((e) => e.sourceHandle === 'then')
   const elseE = list.find((e) => e.sourceHandle === 'else')
-  if (takeThen) return thenE ?? list[0]
-  return elseE ?? list.find((e) => e !== thenE) ?? list[1] ?? list[0]
+  // 双出边禁止回落到同一条：缺 handle 时返回 undefined（保存校验应已拒）
+  if (!thenE || !elseE) return undefined
+  return takeThen ? thenE : elseE
 }
 
 function evalPredicate(
@@ -71,10 +72,13 @@ function evalPredicate(
 ): boolean {
   const p = predicate ?? { type: 'prev_node_ok' as const, ok: true }
   if (p.type === 'prev_node_ok') {
-    return ctx.lastNodeOk === p.ok
+    // 无前序 node → 视为 ok=false（null 不匹配 true）
+    const nodeOk = ctx.lastNodeOk === true
+    return nodeOk === p.ok
   }
   if (p.type === 'prev_tool_ok') {
-    return ctx.lastToolOk === p.ok
+    const toolOk = ctx.lastToolOk === true
+    return toolOk === p.ok
   }
   return (ctx.lastToolCode ?? '') === p.equals
 }
@@ -91,12 +95,13 @@ function resolveMaxCalls(
   return resolveToolMaxCallsPerTurn({ name: step.toolName })
 }
 
-function buildSyntheticPolicy(
+/**
+ * 图 policy 预览：单 stage，禁止把互斥双臂编成顺序步骤。
+ */
+export function buildGraphPolicyPreview(
   steps: AgentPipelineStepConfig[],
   edges: AgentFlowEdgeConfig[],
-  metaByName: Map<string, CompileToolMeta>,
 ): AgentPipelinePolicy {
-  // 可达 tool/prose 的概览（不求值分支）；仅供 system pad
   const byId = indexAgentSteps(steps)
   const outs = agentEdgeAdjacency(edges)
   const reachable = new Set<string>(['start'])
@@ -109,61 +114,38 @@ function buildSyntheticPolicy(
       q.push(e.target)
     }
   }
-  const stages: PipelineStage[] = []
-  let n = 0
+  const toolNames: string[] = []
+  let branchCount = 0
   for (const id of reachable) {
     const step = byId.get(id)
     if (!step) continue
-    if (step.kind === 'tool') {
-      n += 1
-      const meta = metaByName.get(step.toolName)
-      const phase = meta?.phase ?? 'read'
-      const maxCalls = resolveMaxCalls(step, meta)
-      const required =
-        step.required === true ||
-        (step.required !== false && phase === 'write')
-      stages.push({
-        id: phase === 'write' ? `write:${step.toolName}` : `tool:${step.toolName}`,
-        kind: phase === 'write' ? 'write' : 'tool',
-        step: n,
-        title: step.title?.trim() || step.toolName,
-        instruction:
-          step.instruction?.trim() ||
-          `Call ONLY the tool "${step.toolName}" when the host offers it.`,
-        offer: [{ toolName: step.toolName, required, maxCalls }],
-        toolChoice: step.toolChoice ?? 'required',
-        advanceWhen:
-          phase === 'write' ? 'required_writes_done' : 'required_tools_done',
-      })
-    } else if (step.kind === 'prose') {
-      n += 1
-      stages.push({
-        id: 'prose',
+    if (step.kind === 'tool') toolNames.push(step.toolName)
+    if (step.kind === 'branch') branchCount += 1
+  }
+  const uniq = [...new Set(toolNames)]
+  const arms =
+    branchCount > 0
+      ? ` ${branchCount} condition node(s); branch arms are mutually exclusive.`
+      : ''
+  return {
+    schemaVersion: 1,
+    stages: [
+      {
+        id: 'graph',
         kind: 'prose',
-        step: n,
-        title: 'User-facing reply',
+        step: 1,
+        title: 'Graph cursor runtime',
         instruction:
-          step.instruction?.trim() ||
-          'Write the full user-facing reply as assistant content now.',
+          `Executed by graph cursor (not a linear stage list).${arms}` +
+          (uniq.length
+            ? ` Tools on graph (not order): ${uniq.join(', ')}.`
+            : ''),
         offer: [],
         toolChoice: 'none',
         advanceWhen: 'prose_committed',
-      })
-    }
+      },
+    ],
   }
-  if (stages.length === 0) {
-    stages.push({
-      id: 'prose',
-      kind: 'prose',
-      step: 1,
-      title: 'User-facing reply',
-      instruction: 'Write the user-facing reply now.',
-      offer: [],
-      toolChoice: 'none',
-      advanceWhen: 'prose_committed',
-    })
-  }
-  return { schemaVersion: 1, stages }
 }
 
 function stageForTool(
@@ -227,7 +209,7 @@ export function createAgentGraphRuntime(opts: {
     opts.toolMeta.map((t) => [t.name.trim(), t] as const),
   )
   const defaults = opts.defaultsByTool ?? new Map<string, number>()
-  const policy = buildSyntheticPolicy(opts.steps, opts.edges, metaByName)
+  const policy = buildGraphPolicyPreview(opts.steps, opts.edges)
 
   let cursor = 'start'
   let proseCommitted = false
@@ -308,25 +290,39 @@ export function createAgentGraphRuntime(opts: {
     return true
   }
 
+  let settleStuck = false
+
   const settlePending = async (): Promise<void> => {
+    settleStuck = false
     for (let guard = 0; guard < 64; guard++) {
       const step = currentStep()
-      if (!step) return
+      if (!step) {
+        settleStuck = true
+        return
+      }
       if (step.kind === 'start') {
-        if (!advanceFrom('start')) return
+        if (!advanceFrom('start')) {
+          settleStuck = true
+          return
+        }
         continue
       }
       if (step.kind === 'end') return
       if (step.kind === 'tool' || step.kind === 'prose') return
       if (step.kind === 'node') {
         const result = await opts.runNode(step)
-        if (result.ok) {
-          const outOk = result.outputs.ok
-          lastNodeOk = typeof outOk === 'boolean' ? outOk : true
-        } else {
+        if (!result.ok) {
+          // 调度/权限等失败：中止 settle，勿当成 outputs.ok=false 走业务 else 臂
           lastNodeOk = false
+          settleStuck = true
+          return
         }
-        if (!advanceFrom(agentStepNodeId(step))) return
+        const outOk = result.outputs.ok
+        lastNodeOk = typeof outOk === 'boolean' ? outOk : true
+        if (!advanceFrom(agentStepNodeId(step))) {
+          settleStuck = true
+          return
+        }
         continue
       }
       if (step.kind === 'branch') {
@@ -336,12 +332,17 @@ export function createAgentGraphRuntime(opts: {
           lastNodeOk,
         })
         const edge = pickBranchEdge(outs, agentStepNodeId(step), takeThen)
-        if (!edge) return
+        if (!edge) {
+          settleStuck = true
+          return
+        }
         cursor = edge.target
         continue
       }
+      settleStuck = true
       return
     }
+    settleStuck = true
   }
 
   const offerToolDefinitions = (): AgentToolDefinition[] | undefined => {
@@ -413,7 +414,9 @@ export function createAgentGraphRuntime(opts: {
   }
 
   const tryAdvanceAfterToolFailure = (stage: PipelineStage): void => {
-    // 可选步：次数耗尽才跳过；成功推进见 onToolSuccess
+    // 正文后 write：失败不跳过（由 loop missingPostProse 继续 nudge）
+    if (stage.kind === 'write') return
+    // 可选读：次数耗尽才跳过；成功推进见 onToolSuccess
     if (stage.advanceWhen !== 'offer_exhausted') return
     if (!stage.offer.every((r) => isExhausted(r))) return
     advanceFrom(cursor)
@@ -484,5 +487,6 @@ export function createAgentGraphRuntime(opts: {
     successfulCallCount: successCount,
     consumeStageEnterInstruction,
     settlePending,
+    settleFault: () => (settleStuck ? 'graph_settle_stuck' : null),
   }
 }

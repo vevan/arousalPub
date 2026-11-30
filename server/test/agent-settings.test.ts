@@ -172,8 +172,127 @@ describe('agent-settings parse/validate', () => {
       [{ name: 'lore_search', phase: 'read', maxCallsPerTurn: 1 }],
       edges,
     )
-    assert.ok(policy.stages.some((s) => s.id === 'tool:lore_search'))
-    assert.ok(policy.stages.some((s) => s.id === 'prose'))
+    assert.equal(policy.stages.length, 1)
+    assert.equal(policy.stages[0]?.id, 'graph')
+    assert.match(policy.stages[0]?.instruction ?? '', /mutually exclusive/)
+  })
+
+  it('rejects reachable directed cycle', () => {
+    assert.throws(
+      () =>
+        validateAgentPipelineSteps(
+          [
+            { kind: 'start' },
+            {
+              kind: 'branch',
+              id: 'br1',
+              predicate: { type: 'prev_node_ok', ok: true },
+            },
+            { kind: 'tool', toolName: 'lore_search', required: true },
+            { kind: 'tool', toolName: 'memory_search', required: true },
+            { kind: 'prose' },
+            { kind: 'end' },
+          ],
+          new Map([
+            ['lore_search', 'read' as const],
+            ['memory_search', 'read' as const],
+          ]),
+          [
+            { id: 'e1', source: 'start', target: 'branch:br1' },
+            {
+              id: 'e2',
+              source: 'branch:br1',
+              target: 'tool:lore_search',
+              sourceHandle: 'then',
+            },
+            {
+              id: 'e3',
+              source: 'branch:br1',
+              target: 'prose',
+              sourceHandle: 'else',
+            },
+            {
+              id: 'e4',
+              source: 'tool:lore_search',
+              target: 'tool:memory_search',
+            },
+            {
+              id: 'e5',
+              source: 'tool:memory_search',
+              target: 'branch:br1',
+            },
+            { id: 'e6', source: 'prose', target: 'end' },
+          ],
+        ),
+      /graph_cycle/,
+    )
+  })
+
+  it('rejects reachable branch with zero outs', () => {
+    assert.throws(
+      () =>
+        validateAgentPipelineSteps(
+          [
+            { kind: 'start' },
+            {
+              kind: 'branch',
+              id: 'outer',
+              predicate: { type: 'prev_node_ok', ok: true },
+            },
+            {
+              kind: 'branch',
+              id: 'inner',
+              predicate: { type: 'prev_node_ok', ok: false },
+            },
+            { kind: 'prose' },
+            { kind: 'end' },
+          ],
+          new Map(),
+          [
+            { id: 'e1', source: 'start', target: 'branch:outer' },
+            {
+              id: 'e2',
+              source: 'branch:outer',
+              target: 'branch:inner',
+              sourceHandle: 'then',
+            },
+            {
+              id: 'e3',
+              source: 'branch:outer',
+              target: 'prose',
+              sourceHandle: 'else',
+            },
+            { id: 'e4', source: 'prose', target: 'end' },
+          ],
+        ),
+      /branch_no_outs/,
+    )
+  })
+
+  it('rejects branch dual outs without then/else handles', () => {
+    assert.throws(
+      () =>
+        validateAgentPipelineSteps(
+          [
+            { kind: 'start' },
+            {
+              kind: 'branch',
+              id: 'br1',
+              predicate: { type: 'prev_node_ok', ok: true },
+            },
+            { kind: 'prose' },
+            { kind: 'end' },
+          ],
+          new Map(),
+          [
+            { id: 'e1', source: 'start', target: 'branch:br1' },
+            { id: 'e2', source: 'branch:br1', target: 'prose' },
+            { id: 'e3', source: 'branch:br1', target: 'end' },
+            { id: 'e4', source: 'prose', target: 'end' },
+          ],
+        ),
+      /branch_handles_required/,
+    )
   })
 
   it('rejects branch else that skips prose before end', () => {
@@ -256,9 +375,8 @@ describe('agent-settings parse/validate', () => {
     )
   })
 
-  it('skips branch/node on path only when not forked (linear through them drops non-runnable)', () => {
-    const g = withToolOnPath('lore_search')
-    // insert node between start and tool via edges: start→node→tool→prose→end
+  it('compiles node-on-path as graph preview (not linear walk dropping node)', () => {
+    // start→node→tool→prose→end：须图游标执行 node，预览为单 stage
     const steps = [
       { kind: 'start' as const },
       {
@@ -284,9 +402,8 @@ describe('agent-settings parse/validate', () => {
     )
     assert.deepEqual(
       policy.stages.map((s) => s.id),
-      ['tool:lore_search', 'prose'],
+      ['graph'],
     )
-    void g
   })
 
   it('parses start/end and plugin node steps', () => {

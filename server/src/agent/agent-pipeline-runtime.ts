@@ -57,6 +57,8 @@ export type AgentPipelineRuntime = {
    * 推进 start / node / branch 等非模型步（图运行时）；线性 runtime 为空操作。
    */
   settlePending: () => Promise<void>
+  /** 图 settle 卡死（环/无出边/缺 handle）时返回错误码；线性 runtime 恒 null */
+  settleFault?: () => string | null
 }
 
 function ruleByName(
@@ -285,5 +287,6 @@ export function createAgentPipelineRuntime(opts: {
     successfulCallCount: successCount,
     consumeStageEnterInstruction,
     settlePending: async () => {},
+    settleFault: () => null,
   }
 }

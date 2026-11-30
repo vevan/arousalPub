@@ -43,7 +43,11 @@ import {
 } from './host-search-tools.js'
 import { resolveToolMaxCallsPerTurn } from './agent-tool-budget.js'
 import { readAgentSettingsDocument } from './agent-settings-file.js'
-import { needsAgentGraphRuntime, validateAgentGraph } from './agent-graph.js'
+import {
+  needsAgentGraphRuntime,
+  needsAgentNodeDispatch,
+  validateAgentGraph,
+} from './agent-graph.js'
 import { buildPolicyFromEffectiveSteps } from './agent-effective.js'
 import { collectAgentToolCatalog, catalogPhaseByTool } from './agent-tools-catalog.js'
 import type { AgentMessage, AgentLoopResult, AgentToolDefinition } from './types.js'
@@ -330,7 +334,11 @@ export async function runChatAgentLoop(
       // 非空非法图：明确失败，禁止静默改成种子
       validateAgentGraph(agentSettings.steps, graphEdges, phaseByTool)
       if (useGraphRuntime) {
-        if (!conversationId) {
+        const needsNode = needsAgentNodeDispatch(
+          agentSettings.steps,
+          graphEdges,
+        )
+        if (needsNode && !conversationId) {
           return {
             ok: false,
             content: '',
@@ -338,7 +346,7 @@ export async function runChatAgentLoop(
             steps: [],
             stopReason: 'graph_invalid',
             errorCode: 'graph_invalid',
-            errorDetail: 'graph_runtime_requires_conversation',
+            errorDetail: 'graph_node_requires_conversation',
             toolsOffered: toolNames,
           }
         }
@@ -349,8 +357,14 @@ export async function runChatAgentLoop(
           toolDefinitions: tools,
           toolMeta,
           defaultsByTool: maxCallsByTool,
-          runNode: (step) =>
-            dispatchAgentNodeCall({
+          runNode: async (step) => {
+            if (!convId) {
+              return {
+                ok: false as const,
+                code: 'graph_node_requires_conversation',
+              }
+            }
+            return dispatchAgentNodeCall({
               pluginId: step.pluginId,
               type: step.type,
               conversationId: convId,
@@ -359,7 +373,8 @@ export async function runChatAgentLoop(
               ...(regenOrd !== undefined
                 ? { baselineTurnOrdinalExclusive: regenOrd }
                 : {}),
-            }),
+            })
+          },
         })
         policy = runtime.policy
       } else {
@@ -417,16 +432,47 @@ export async function runChatAgentLoop(
     : prependAgentToolsSystemPadFromPolicy(baseMessages, policy, toolNames)
 
   await runtime.settlePending()
+  const settleFault0 = runtime.settleFault?.()
+  if (settleFault0) {
+    return {
+      ok: false,
+      content: '',
+      messages: seeded,
+      steps: [],
+      stopReason: 'graph_invalid',
+      errorCode: 'graph_invalid',
+      errorDetail: settleFault0,
+      toolsOffered: toolNames,
+    }
+  }
 
   const result = await runAgentLoop({
     messages: seeded,
     tools: tools.length > 0 ? tools : undefined,
     resolveTools: () => runtime.offerToolDefinitions(),
     resolveToolChoice: () => runtime.toolChoice(),
+    settlePending: async () => {
+      await runtime.settlePending()
+    },
+    pipelineFault: useGraphRuntime
+      ? () => runtime.settleFault?.() ?? null
+      : undefined,
+    missingStageRequired: useGraphRuntime
+      ? () => runtime.missingRequired()
+      : undefined,
     isPipelineComplete: useGraphRuntime
-      ? () => runtime.currentStage().id === 'end'
+      ? () =>
+          runtime.currentStage().id === 'end' && !runtime.settleFault?.()
       : undefined,
     prepareStepMessages: ({ messages }) => {
+      const fault = runtime.settleFault?.()
+      if (fault) {
+        messages.push({
+          role: 'user',
+          content: `[Pipeline fault] ${fault}. Do not call tools; wait for the host.`,
+        })
+        return
+      }
       const instruction = runtime.consumeStageEnterInstruction()
       if (!instruction) return
       messages.push({

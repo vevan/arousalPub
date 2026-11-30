@@ -63,11 +63,13 @@ export {
 } from './plugin-tools-aggregate.js'
 export {
   createAgentGraphRuntime,
+  buildGraphPolicyPreview,
   type GraphRunNodeFn,
 } from './agent-graph-runtime.js'
 export {
   validateAgentGraph,
   needsAgentGraphRuntime,
+  needsAgentNodeDispatch,
   seedMinimalAgentGraph,
   walkMainPath,
 } from './agent-graph.js'

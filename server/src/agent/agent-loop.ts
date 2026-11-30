@@ -99,6 +99,15 @@ export interface RunAgentLoopOptions {
    * 图游标已到 end（或等价完成）时：tool 回灌后勿再调模型，直接 final。
    */
   isPipelineComplete?: () => boolean
+  /** 每步 resolveTools 前推进非模型节点（图 settle） */
+  settlePending?: () => Promise<void>
+  /** 图 settle 卡死等不可恢复故障 */
+  pipelineFault?: () => string | null
+  /**
+   * 当前游标/阶段仍缺的必调工具（图 missingRequired）。
+   * 模型以 stop 且无 tool_calls 结束时若非空则 nudge，禁止直接 final。
+   */
+  missingStageRequired?: () => string[]
   /**
    * 每步 complete 前：可向 messages 追加指令（逐步精细控制）。
    * messages 为可变数组。
@@ -195,6 +204,11 @@ export async function runAgentLoop(
         stopReason: 'cancelled',
         errorCode: 'cancelled',
       }
+    }
+
+    // 图：先 settle start/node/branch，再读 offer（防漏调 settle 落在 Settling 空 offer）
+    if (opts.settlePending) {
+      await opts.settlePending()
     }
 
     // 注意：resolveTools 返回 undefined 表示「本步不提供任何 tool」，不能用 ?? 回退到全量 tools
@@ -303,6 +317,45 @@ export async function runAgentLoop(
     if (turn.reasoning) lastReasoning = turn.reasoning
 
     if (!wantsTools || truncatedCalls.length === 0) {
+      const fault = opts.pipelineFault?.()
+      if (fault) {
+        return {
+          ok: false,
+          content: lastContent,
+          reasoning: lastReasoning,
+          messages,
+          steps,
+          stopReason: 'graph_invalid',
+          errorCode: 'graph_invalid',
+          errorDetail: fault,
+        }
+      }
+      const stageMissing = (opts.missingStageRequired?.() ?? [])
+        .map((n) => n.trim())
+        .filter(Boolean)
+      if (stageMissing.length > 0) {
+        if (stepIndex >= maxSteps - 1) {
+          return {
+            ok: false,
+            content: lastContent,
+            reasoning: lastReasoning,
+            messages,
+            steps,
+            stopReason: 'required_tools_missing',
+            errorCode: 'required_tools_missing',
+            errorDetail: stageMissing.join(','),
+          }
+        }
+        messages.push({
+          role: 'assistant',
+          content: turn.content || null,
+        })
+        messages.push({
+          role: 'user',
+          content: `Current pipeline step still requires these tool(s): ${stageMissing.join(', ')}. Call ONLY the offered tool(s) now.`,
+        })
+        continue
+      }
       const missing = missingRequired(opts.requiredToolNames, steps)
       if (missing.length > 0) {
         if (stepIndex >= maxSteps - 1) {
@@ -362,6 +415,31 @@ export async function runAgentLoop(
           })
           continue
         }
+      }
+      // 图游标未到 end：禁止因可选 tool 被跳过而提前 final
+      if (opts.isPipelineComplete && !opts.isPipelineComplete()) {
+        if (stepIndex >= maxSteps - 1) {
+          return {
+            ok: false,
+            content: lastContent,
+            reasoning: lastReasoning,
+            messages,
+            steps,
+            stopReason: 'max_steps',
+            errorCode: 'graph_incomplete',
+            errorDetail: 'pipeline_cursor_not_at_end',
+          }
+        }
+        messages.push({
+          role: 'assistant',
+          content: turn.content || null,
+        })
+        messages.push({
+          role: 'user',
+          content:
+            'Pipeline cursor has not reached the end. Call ONLY the currently offered tool(s), or write the user-facing reply when the host says so. Do not skip ahead.',
+        })
+        continue
       }
       const usedTools = calledToolNames(steps).size > 0
       const finalContent = userFacingContentLocked
@@ -486,7 +564,37 @@ export async function runAgentLoop(
     }
 
     // 图游标到 end：勿再让模型对着 tool_result 空转（否则会臆造 init 等下一步）
+    // messages 以 tool_result 收尾（合法 tool 回合终点）；不重复 push 已提交的 prose。
     if (opts.isPipelineComplete?.()) {
+      const missingReq = missingRequired(opts.requiredToolNames, steps)
+      if (missingReq.length > 0) {
+        return {
+          ok: false,
+          content: lastContent,
+          reasoning: lastReasoning,
+          messages,
+          steps,
+          stopReason: 'required_tools_missing',
+          errorCode: 'required_tools_missing',
+          errorDetail: missingReq.join(','),
+        }
+      }
+      const missingWrite = missingRequiredSuccessful(
+        resolveRequiredWriteToolNames(),
+        steps,
+      )
+      if (missingWrite.length > 0) {
+        return {
+          ok: false,
+          content: lastContent,
+          reasoning: lastReasoning,
+          messages,
+          steps,
+          stopReason: 'required_write_tools_missing',
+          errorCode: 'required_write_tools_missing',
+          errorDetail: missingWrite.join(','),
+        }
+      }
       const usedTools = calledToolNames(steps).size > 0
       opts.onProgress?.({
         type: 'final',

@@ -172,6 +172,41 @@ export function validateAgentGraph(
     throw new AgentSettingsValidationError('graph_path_broken')
   }
 
+  // 可达 branch：禁止 0 出边；双出边须带互斥 then/else handle
+  for (const id of reachable) {
+    const step = byId.get(id)
+    if (!step || !isBranchStep(step)) continue
+    const outEdges = outs.get(id) ?? []
+    if (outEdges.length === 0) {
+      throw new AgentSettingsValidationError('branch_no_outs')
+    }
+    if (outEdges.length === 2) {
+      const thenN = outEdges.filter((e) => e.sourceHandle === 'then').length
+      const elseN = outEdges.filter((e) => e.sourceHandle === 'else').length
+      if (thenN !== 1 || elseN !== 1) {
+        throw new AgentSettingsValidationError('branch_handles_required')
+      }
+    }
+  }
+
+  // 可达子图有向环检测（DFS 三色）
+  const color = new Map<string, 0 | 1 | 2>()
+  const visit = (u: string): void => {
+    color.set(u, 1)
+    for (const e of outs.get(u) ?? []) {
+      if (!reachable.has(e.target)) continue
+      const c = color.get(e.target) ?? 0
+      if (c === 1) {
+        throw new AgentSettingsValidationError('graph_cycle')
+      }
+      if (c === 0) visit(e.target)
+    }
+    color.set(u, 2)
+  }
+  for (const id of reachable) {
+    if ((color.get(id) ?? 0) === 0) visit(id)
+  }
+
   // 从 start 到 end 的任一条简单路径上 prose 须出现在 end 之前：
   // 用「end 的祖先中含 prose」近似：prose 可达 end
   const fromProse = new Set<string>()
@@ -299,6 +334,20 @@ export function needsAgentGraphRuntime(
   for (const id of reachable) {
     const s = byId.get(id)
     if (s?.kind === 'branch' || s?.kind === 'node') return true
+  }
+  return false
+}
+
+/** 可达集含 kind:node → 出站须 conversationId 以 dispatch runNode */
+export function needsAgentNodeDispatch(
+  steps: AgentPipelineStepConfig[],
+  edges: AgentFlowEdgeConfig[] | undefined,
+): boolean {
+  if (steps.length === 0) return false
+  const byId = indexAgentSteps(steps)
+  const reachable = reachableNodeIdsFromStart(steps, edges ?? [])
+  for (const id of reachable) {
+    if (byId.get(id)?.kind === 'node') return true
   }
   return false
 }

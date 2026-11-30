@@ -10,7 +10,10 @@ import {
   resolveEffectiveAgentMode,
   buildPolicyFromEffectiveSteps,
 } from '../src/agent/agent-effective.js'
-import { seedMinimalAgentGraph } from '../src/agent/agent-graph.js'
+import {
+  seedMinimalAgentGraph,
+  seedSampleBranchTemplate,
+} from '../src/agent/agent-graph.js'
 
 function withToolOnPath(
   toolName: string,
@@ -502,6 +505,95 @@ describe('agent-settings parse/validate', () => {
     assert.match(policy.stages[0]!.instruction, /if applicable/i)
     assert.equal(policy.stages[1]?.id, 'prose')
     assert.equal(policy.stages[2]?.advanceWhen, 'required_writes_done')
+  })
+
+  it('parses templates + composite referencing sample', () => {
+    const sample = seedSampleBranchTemplate()
+    const doc = parseAgentSettingsDocument({
+      schemaVersion: 1,
+      agentMode: 'on',
+      steps: [
+        { kind: 'start' },
+        { kind: 'composite', id: 'c1', templateId: sample.id },
+        { kind: 'prose' },
+        { kind: 'end' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'composite:c1' },
+        { id: 'e2', source: 'composite:c1', target: 'prose' },
+        { id: 'e3', source: 'prose', target: 'end' },
+      ],
+      templates: [sample],
+    })
+    assert.equal(doc.templates?.length, 1)
+    assert.equal(doc.templates?.[0]?.id, sample.id)
+    const comp = doc.steps.find((s) => s.kind === 'composite')
+    assert.ok(comp && comp.kind === 'composite')
+    assert.equal(comp.templateId, sample.id)
+  })
+
+  it('rejects composite with unknown template', () => {
+    assert.throws(
+      () =>
+        parseAgentSettingsDocument({
+          schemaVersion: 1,
+          agentMode: 'on',
+          steps: [
+            { kind: 'start' },
+            { kind: 'composite', id: 'c1', templateId: 'nope' },
+            { kind: 'prose' },
+            { kind: 'end' },
+          ],
+          edges: [
+            { id: 'e1', source: 'start', target: 'composite:c1' },
+            { id: 'e2', source: 'composite:c1', target: 'prose' },
+            { id: 'e3', source: 'prose', target: 'end' },
+          ],
+          templates: [],
+        }),
+      /unknown_template/,
+    )
+  })
+
+  it('rejects template with directed cycle', () => {
+    assert.throws(
+      () =>
+        parseAgentSettingsDocument({
+          schemaVersion: 1,
+          agentMode: 'on',
+          steps: [],
+          templates: [
+            {
+              id: 'cyc',
+              steps: [
+                { kind: 'start' },
+                {
+                  kind: 'branch',
+                  id: 'br',
+                  predicate: { type: 'prev_node_ok', ok: true },
+                },
+                { kind: 'end' },
+              ],
+              edges: [
+                { id: 'a', source: 'start', target: 'branch:br' },
+                {
+                  id: 'b',
+                  source: 'branch:br',
+                  target: 'branch:br',
+                  sourceHandle: 'then',
+                },
+                {
+                  id: 'c',
+                  source: 'branch:br',
+                  target: 'end',
+                  sourceHandle: 'else',
+                },
+              ],
+            },
+          ],
+        }),
+      /graph_cycle/,
+    )
   })
 })
 

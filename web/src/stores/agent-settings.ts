@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import type {
   AgentFlowEdgeConfig,
   AgentFlowPositions,
+  AgentGraphTemplate,
   AgentMode,
   AgentNodeCatalogEntry,
   AgentPipelineStepConfig,
@@ -58,6 +59,7 @@ export const useAgentSettingsStore = defineStore('agent-settings', () => {
     steps?: AgentPipelineStepConfig[]
     edges?: AgentFlowEdgeConfig[]
     positions?: AgentFlowPositions
+    templates?: AgentGraphTemplate[]
   }): Promise<boolean> {
     saving.value = true
     errorText.value = ''
@@ -97,12 +99,16 @@ export const useAgentSettingsStore = defineStore('agent-settings', () => {
     steps: AgentPipelineStepConfig[]
     edges?: AgentFlowEdgeConfig[]
     positions?: AgentFlowPositions
+    templates?: AgentGraphTemplate[]
   }): Promise<boolean> {
     return savePatch({
       steps: payload.steps,
       edges: payload.edges ?? [],
       ...(payload.positions !== undefined
         ? { positions: payload.positions }
+        : {}),
+      ...(payload.templates !== undefined
+        ? { templates: payload.templates }
         : {}),
     })
   }

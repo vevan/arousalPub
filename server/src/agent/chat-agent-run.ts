@@ -62,6 +62,7 @@ import {
   needsAgentGraphRuntime,
   needsAgentNodeDispatch,
   validateAgentGraph,
+  validateCompositesAgainstTemplates,
 } from './agent-graph.js'
 import { buildPolicyFromEffectiveSteps } from './agent-effective.js'
 import { collectAgentToolCatalog, catalogPhaseByTool } from './agent-tools-catalog.js'
@@ -411,6 +412,11 @@ export async function runChatAgentLoop(
     } else {
       // 非空非法图：明确失败，禁止静默改成种子
       validateAgentGraph(agentSettings.steps, graphEdges, phaseByTool)
+      validateCompositesAgainstTemplates(
+        agentSettings.steps,
+        graphEdges,
+        agentSettings.templates,
+      )
       if (useGraphRuntime) {
         const needsNode = needsAgentNodeDispatch(
           agentSettings.steps,
@@ -465,6 +471,7 @@ export async function runChatAgentLoop(
           toolMeta,
           defaultsByTool: maxCallsByTool,
           parentMaxSteps,
+          templates: agentSettings.templates,
           runNode,
           runParallelArms: async (spec) => {
             if (!forkLive.complete) {

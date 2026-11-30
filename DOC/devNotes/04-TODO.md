@@ -27,9 +27,9 @@
   - [x] **§17 定案 + G0 / G2 / G2b–G2d** — 图为编排真相源；Vue Flow 画布；调色板三分区；start/prose/end；branch 编辑落盘
   - [x] **G5** — branch then/else 求值 + `kind:node` → `runNode` 图游标运行时
   - [x] **G6** — fork/join 完整并行子 agent loop；扇出工具轨迹进 Agent 审计（`armId`）
+  - [x] **G3** — `templates[]` + `kind:composite`；下钻第二 Vue Flow；样例导入；运行时展开子图
   - [~] **§16.9 双列列表** — 已实现但 **不再作为长期中心**（由画布替换）；会话仅覆盖 `agentMode`
   - [ ] **G1** — 独立 `GraphDocument` 落盘（告别 steps 袋过渡态；禁止双写）
-  - [ ] **G3** — 下钻子图 `GraphTemplate` + 样例导入；调色板 composite
   - [ ] **G4 收束** — 统一图游标为出站唯一路径；可选 HTTP 试跑 / 去掉线性 runtime 双路径
   - [ ] **控制原语** — 循环（loop）节点；fork 臂内嵌套（后置）
   - [ ] **会话图覆盖** — 会话稀疏覆盖图/steps（今日出站仍只用全局 `agent-settings.json`）

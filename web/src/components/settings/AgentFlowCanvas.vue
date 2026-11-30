@@ -19,6 +19,7 @@ import type {
 } from '@/types/agent-settings'
 import {
   AGENT_FLOW_NODE_BRANCH,
+  AGENT_FLOW_NODE_COMPOSITE,
   AGENT_FLOW_NODE_END,
   AGENT_FLOW_NODE_FORK,
   AGENT_FLOW_NODE_JOIN,
@@ -33,6 +34,7 @@ import {
   type AgentFlowNode,
 } from '@/utils/agent-flow-graph'
 import AgentFlowBranchNode from './agent-flow/AgentFlowBranchNode.vue'
+import AgentFlowCompositeNode from './agent-flow/AgentFlowCompositeNode.vue'
 import AgentFlowEndNode from './agent-flow/AgentFlowEndNode.vue'
 import AgentFlowForkNode from './agent-flow/AgentFlowForkNode.vue'
 import AgentFlowJoinNode from './agent-flow/AgentFlowJoinNode.vue'
@@ -90,6 +92,7 @@ const nodeTypes = {
   [AGENT_FLOW_NODE_BRANCH]: markRaw(AgentFlowBranchNode),
   [AGENT_FLOW_NODE_FORK]: markRaw(AgentFlowForkNode),
   [AGENT_FLOW_NODE_JOIN]: markRaw(AgentFlowJoinNode),
+  [AGENT_FLOW_NODE_COMPOSITE]: markRaw(AgentFlowCompositeNode),
   [AGENT_FLOW_NODE_PLUGIN]: markRaw(AgentFlowPluginNode),
   [AGENT_FLOW_NODE_START]: markRaw(AgentFlowStartNode),
   [AGENT_FLOW_NODE_END]: markRaw(AgentFlowEndNode),
@@ -136,6 +139,7 @@ function rebuildFromProps(
     branchLabel: t('settings.agent.branchNode'),
     forkLabel: t('settings.agent.forkNode'),
     joinLabel: t('settings.agent.joinNode'),
+    compositeLabel: t('settings.agent.compositeNode'),
     startLabel: t('settings.agent.startNode'),
     endLabel: t('settings.agent.endNode'),
     labelOf: props.labelOf,

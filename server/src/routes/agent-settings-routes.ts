@@ -97,6 +97,7 @@ export function registerAgentSettingsRoutes(app: FastifyInstance): void {
       steps?: unknown
       edges?: unknown
       positions?: unknown
+      templates?: unknown
     }
   }>('/api/agent-settings', async (request, reply) => {
     try {
@@ -125,6 +126,11 @@ export function registerAgentSettingsRoutes(app: FastifyInstance): void {
         nextRaw.positions = body.positions
       } else if (current.positions && safeCurrentSteps.length > 0) {
         nextRaw.positions = current.positions
+      }
+      if (body.templates !== undefined) {
+        nextRaw.templates = body.templates
+      } else if (current.templates) {
+        nextRaw.templates = current.templates
       }
       const parsed = parseAgentSettingsDocument(nextRaw, { phaseByTool })
       const saved = await writeAgentSettingsDocument(parsed, userId, {

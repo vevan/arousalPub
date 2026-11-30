@@ -7,6 +7,7 @@ import type { Edge, Node } from '@xyflow/vue'
 import type {
   AgentFlowEdgeConfig,
   AgentFlowPositions,
+  AgentGraphTemplate,
   AgentPipelineStepConfig,
 } from '@/types/agent-settings'
 
@@ -15,6 +16,7 @@ export const AGENT_FLOW_NODE_PROSE = 'agentProse'
 export const AGENT_FLOW_NODE_BRANCH = 'agentBranch'
 export const AGENT_FLOW_NODE_FORK = 'agentFork'
 export const AGENT_FLOW_NODE_JOIN = 'agentJoin'
+export const AGENT_FLOW_NODE_COMPOSITE = 'agentComposite'
 export const AGENT_FLOW_NODE_PLUGIN = 'agentPluginNode'
 export const AGENT_FLOW_NODE_START = 'agentStart'
 export const AGENT_FLOW_NODE_END = 'agentEnd'
@@ -37,8 +39,60 @@ export function stepNodeId(step: AgentPipelineStepConfig): string {
   if (step.kind === 'branch') return `branch:${step.id}`
   if (step.kind === 'fork') return `fork:${step.id}`
   if (step.kind === 'join') return `join:${step.id}`
+  if (step.kind === 'composite') return `composite:${step.id}`
   if (step.kind === 'node') return `node:${step.id}`
   return `tool:${step.toolName}`
+}
+
+/** 系统样例子图（仅结构，无业务 tool · 与服务端 seedSampleBranchTemplate 对齐） */
+export function seedSampleBranchTemplate(): AgentGraphTemplate {
+  return {
+    id: 'sample-branch',
+    title: 'Sample condition',
+    steps: [
+      { kind: 'start' },
+      {
+        kind: 'branch',
+        id: 'sample_br',
+        predicate: { type: 'prev_node_ok', ok: true },
+      },
+      { kind: 'end' },
+    ],
+    edges: [
+      { id: 'e-s-br', source: 'start', target: 'branch:sample_br' },
+      {
+        id: 'e-br-then',
+        source: 'branch:sample_br',
+        target: 'end',
+        sourceHandle: 'then',
+      },
+      {
+        id: 'e-br-else',
+        source: 'branch:sample_br',
+        target: 'end',
+        sourceHandle: 'else',
+      },
+    ],
+    positions: {
+      start: { x: X_BASE, y: 0 },
+      'branch:sample_br': { x: X_BASE, y: Y_GAP },
+      end: { x: X_BASE, y: Y_GAP * 2 },
+    },
+  }
+}
+
+/** 空子图骨架：start → end（用户再连 tool/branch/node） */
+export function seedEmptyTemplate(id: string, title?: string): AgentGraphTemplate {
+  return {
+    id,
+    ...(title ? { title } : {}),
+    steps: [{ kind: 'start' }, { kind: 'end' }],
+    edges: [{ id: 'e-start-end', source: 'start', target: 'end' }],
+    positions: {
+      start: { x: X_BASE, y: 0 },
+      end: { x: X_BASE, y: Y_GAP },
+    },
+  }
 }
 
 /** 最小可用图：开始 → 正文 → 结束 */
@@ -96,6 +150,7 @@ export function stepsToFlowElements(
     branchLabel: string
     forkLabel?: string
     joinLabel?: string
+    compositeLabel?: string
     startLabel?: string
     endLabel?: string
     /** 画布显示标题（人机 i18n）；缺省回退 step.title / 名 */
@@ -182,6 +237,22 @@ export function stepsToFlowElements(
         data: {
           step,
           label: customLabel || step.title?.trim() || opts.joinLabel || 'Join',
+        },
+        deletable: true,
+      }
+    }
+    if (step.kind === 'composite') {
+      return {
+        id,
+        type: AGENT_FLOW_NODE_COMPOSITE,
+        position,
+        data: {
+          step,
+          label:
+            customLabel ||
+            step.title?.trim() ||
+            opts.compositeLabel ||
+            step.templateId,
         },
         deletable: true,
       }
@@ -430,6 +501,108 @@ export function validateMainPathLocal(
   }
   if (!fromProse.has('end')) return { error: 'errProseNotBeforeEnd' }
 
+  return { pathIds: [...reachable] }
+}
+
+/**
+ * 子图模板校验（与服务端 validateAgentGraphTemplate 对齐）：
+ * start+end、无 prose / composite / fork·join；start 可达 end。
+ */
+export function validateTemplateLocal(
+  steps: AgentPipelineStepConfig[],
+  edges: AgentFlowEdgeConfig[],
+): { error: string } | { pathIds: string[] } {
+  if (steps.length === 0) return { error: 'errTemplateSteps' }
+  const startN = steps.filter((s) => s.kind === 'start').length
+  const endN = steps.filter((s) => s.kind === 'end').length
+  const proseN = steps.filter((s) => s.kind === 'prose').length
+  if (startN !== 1 || endN !== 1) return { error: 'errTemplateSkeleton' }
+  if (proseN > 0) return { error: 'errTemplateProseForbidden' }
+  const seenTools = new Set<string>()
+  const seenBranch = new Set<string>()
+  const seenNodeIds = new Set<string>()
+  for (const s of steps) {
+    if (s.kind === 'composite' || s.kind === 'fork' || s.kind === 'join') {
+      return { error: 'errTemplateKindForbidden' }
+    }
+    if (s.kind === 'tool') {
+      if (seenTools.has(s.toolName)) return { error: 'errDuplicateTool' }
+      seenTools.add(s.toolName)
+    } else if (s.kind === 'branch') {
+      if (seenBranch.has(s.id)) return { error: 'errDuplicateBranch' }
+      seenBranch.add(s.id)
+    } else if (s.kind === 'node') {
+      if (seenNodeIds.has(s.id)) return { error: 'errDuplicateNodeId' }
+      seenNodeIds.add(s.id)
+    }
+  }
+  const byId = new Map(steps.map((s) => [stepNodeId(s), s] as const))
+  if (byId.size !== steps.length) return { error: 'errDuplicateTool' }
+  const outs = new Map<string, AgentFlowEdgeConfig[]>()
+  for (const e of edges) {
+    if (!byId.has(e.source) || !byId.has(e.target)) {
+      return { error: 'errEdgeEndpoint' }
+    }
+    const list = outs.get(e.source) ?? []
+    list.push(e)
+    outs.set(e.source, list)
+  }
+  for (const e of edges) {
+    if (e.target === 'start') return { error: 'errStartIncoming' }
+    if (e.source === 'end') return { error: 'errEndOutgoing' }
+  }
+  for (const [id, outEdges] of outs) {
+    const step = byId.get(id)
+    if (!step) continue
+    if (step.kind === 'branch') {
+      if (outEdges.length > 2) return { error: 'errBranchTooManyOuts' }
+      continue
+    }
+    if (outEdges.length > 1) return { error: 'errNonBranchMultiOut' }
+  }
+  const reachable = new Set<string>(['start'])
+  const queue = ['start']
+  while (queue.length) {
+    const cur = queue.shift()!
+    for (const e of outs.get(cur) ?? []) {
+      if (reachable.has(e.target)) continue
+      reachable.add(e.target)
+      queue.push(e.target)
+    }
+  }
+  if (!reachable.has('end')) return { error: 'errTemplatePathBroken' }
+  for (const id of reachable) {
+    const step = byId.get(id)
+    if (!step || step.kind !== 'branch') continue
+    const outEdges = outs.get(id) ?? []
+    if (outEdges.length === 0) return { error: 'errBranchNoOuts' }
+    if (outEdges.length === 2) {
+      const thenN = outEdges.filter((e) => e.sourceHandle === 'then').length
+      const elseN = outEdges.filter((e) => e.sourceHandle === 'else').length
+      if (thenN !== 1 || elseN !== 1) return { error: 'errBranchHandlesRequired' }
+    }
+  }
+  const color = new Map<string, 0 | 1 | 2>()
+  const visit = (u: string): string | null => {
+    color.set(u, 1)
+    for (const e of outs.get(u) ?? []) {
+      if (!reachable.has(e.target)) continue
+      const c = color.get(e.target) ?? 0
+      if (c === 1) return 'errGraphCycle'
+      if (c === 0) {
+        const err = visit(e.target)
+        if (err) return err
+      }
+    }
+    color.set(u, 2)
+    return null
+  }
+  for (const id of reachable) {
+    if ((color.get(id) ?? 0) === 0) {
+      const err = visit(id)
+      if (err) return { error: err }
+    }
+  }
   return { pathIds: [...reachable] }
 }
 

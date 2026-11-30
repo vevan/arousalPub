@@ -4,11 +4,18 @@ import { useAgentSettingsStore } from '@/stores/agent-settings'
 import type {
   AgentFlowEdgeConfig,
   AgentFlowPositions,
+  AgentGraphTemplate,
   AgentNodeCatalogEntry,
   AgentPipelineStepConfig,
   AgentToolCatalogEntry,
 } from '@/types/agent-settings'
-import { stepNodeId, validateMainPathLocal } from '@/utils/agent-flow-graph'
+import {
+  seedEmptyTemplate,
+  seedSampleBranchTemplate,
+  stepNodeId,
+  validateMainPathLocal,
+  validateTemplateLocal,
+} from '@/utils/agent-flow-graph'
 import { readPluginLocaleMessage } from '@/utils/plugin-locale-text'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, toRaw, watch } from 'vue'
@@ -34,11 +41,15 @@ const paletteOpen = ref(['system', 'control', 'plugin'])
 const localSteps = ref<AgentPipelineStepConfig[]>([])
 const localEdges = ref<AgentFlowEdgeConfig[]>([])
 const localPositions = ref<AgentFlowPositions>({})
+const localTemplates = ref<AgentGraphTemplate[]>([])
 const editCanvasRef = ref<{
   clearEdges: () => void
   chainByVerticalOrder: () => void
   deleteSelectedEdges: () => void
   selectedEdgeCount: { value: number }
+  getPlacementPosition: () => { x: number; y: number }
+} | null>(null)
+const drillCanvasRef = ref<{
   getPlacementPosition: () => { x: number; y: number }
 } | null>(null)
 const graphEditorOpen = ref(false)
@@ -49,6 +60,26 @@ const editDraft = ref<AgentPipelineStepConfig | null>(null)
 const editUnlimited = ref(false)
 const editError = ref('')
 const stepsDirty = ref(false)
+/** G3 下钻：编辑某一 GraphTemplate */
+const drillOpen = ref(false)
+const drillTemplateId = ref<string | null>(null)
+const drillSteps = ref<AgentPipelineStepConfig[]>([])
+const drillEdges = ref<AgentFlowEdgeConfig[]>([])
+const drillPositions = ref<AgentFlowPositions>({})
+const drillTitle = ref('')
+const drillError = ref('')
+const drillDirty = ref(false)
+/** 串行化落盘，避免主图/下钻并发 PUT 后写覆盖 */
+let persistChain: Promise<boolean> = Promise.resolve(true)
+
+function enqueuePersist(task: () => Promise<boolean>): Promise<boolean> {
+  const next = persistChain.then(task, task)
+  persistChain = next.then(
+    () => true,
+    () => true,
+  )
+  return next
+}
 
 /** Vue Proxy 无法 structuredClone；步骤为纯 JSON 形 */
 function cloneSteps(
@@ -113,6 +144,17 @@ const showForkPalette = computed(() =>
   matchQ(t('settings.agent.forkNode')) ||
   matchQ(t('settings.agent.joinNode')),
 )
+const showCompositePalette = computed(() =>
+  matchQ('composite', t('settings.agent.compositeNode')) ||
+  matchQ('subgraph', t('settings.agent.compositeNode')) ||
+  matchQ('子图', t('settings.agent.compositeNode')) ||
+  matchQ(t('settings.agent.compositeNode')) ||
+  matchQ(t('settings.agent.templatesSection')),
+)
+
+function cloneTemplates(list: AgentGraphTemplate[]): AgentGraphTemplate[] {
+  return JSON.parse(JSON.stringify(toRaw(list))) as AgentGraphTemplate[]
+}
 
 function syncLocalFromStore() {
   localSteps.value = cloneSteps(effectiveSteps.value)
@@ -122,6 +164,7 @@ function syncLocalFromStore() {
   localPositions.value = JSON.parse(
     JSON.stringify(toRaw(effectivePositions.value ?? {})),
   ) as AgentFlowPositions
+  localTemplates.value = cloneTemplates(settings.value?.templates ?? [])
   // 禁止无边时按 steps 数组静默串链；边由服务端种子或用户手连
   stepsDirty.value = false
   errorText.value = ''
@@ -247,6 +290,12 @@ function labelOf(step: AgentPipelineStepConfig): string {
     if (custom) return custom
     return t('settings.agent.joinNode')
   }
+  if (step.kind === 'composite') {
+    const custom = step.title?.trim()
+    if (custom) return custom
+    const tpl = localTemplates.value.find((x) => x.id === step.templateId)
+    return tpl?.title?.trim() || t('settings.agent.compositeNode')
+  }
   if (step.kind === 'tool') {
     const entry = tools.value.find((x) => x.name === step.toolName)
     const ui = entry ? resolveToolUiTitle(entry) : step.toolName
@@ -291,6 +340,7 @@ function uiDescriptionOf(step: AgentPipelineStepConfig): string {
   if (step.kind === 'branch') return t('settings.agent.branchNodeHint')
   if (step.kind === 'fork') return t('settings.agent.forkNodeHint')
   if (step.kind === 'join') return t('settings.agent.joinNodeHint')
+  if (step.kind === 'composite') return t('settings.agent.compositeNodeHint')
   return ''
 }
 
@@ -300,15 +350,43 @@ const editCatalogDescription = computed(() => {
   return uiDescriptionOf(d).trim()
 })
 
+function validateTemplatesLocal(
+  templates: AgentGraphTemplate[],
+): string | null {
+  const seen = new Set<string>()
+  for (const tpl of templates) {
+    const id = tpl.id.trim()
+    if (!id) return t('settings.agent.errTemplateId')
+    if (seen.has(id)) return t('settings.agent.errDuplicateTemplate')
+    seen.add(id)
+    const pathResult = validateTemplateLocal(tpl.steps, tpl.edges ?? [])
+    if ('error' in pathResult) return t(`settings.agent.${pathResult.error}`)
+    const onPath = new Set(pathResult.pathIds)
+    for (const s of tpl.steps) {
+      const nid = stepNodeId(s)
+      if (!onPath.has(nid)) continue
+      if (s.kind === 'tool' && !phaseOf(s.toolName)) {
+        return t('settings.agent.errUnknownTool', { name: s.toolName })
+      }
+    }
+  }
+  return null
+}
+
 function validateLocal(
   steps: AgentPipelineStepConfig[],
   edges: AgentFlowEdgeConfig[],
+  templates: AgentGraphTemplate[] = localTemplates.value,
 ): string | null {
+  const tplErr = validateTemplatesLocal(templates)
+  if (tplErr) return tplErr
   if (steps.length === 0) return null
+  const tplIds = new Set(templates.map((t) => t.id.trim()))
   const seenTools = new Set<string>()
   const seenBranch = new Set<string>()
   const seenFork = new Set<string>()
   const seenJoin = new Set<string>()
+  const seenComposite = new Set<string>()
   const seenNodeIds = new Set<string>()
   for (const s of steps) {
     if (s.kind === 'tool') {
@@ -323,6 +401,14 @@ function validateLocal(
     } else if (s.kind === 'join') {
       if (seenJoin.has(s.id)) return t('settings.agent.errDuplicateJoin')
       seenJoin.add(s.id)
+    } else if (s.kind === 'composite') {
+      if (seenComposite.has(s.id)) return t('settings.agent.errDuplicateComposite')
+      seenComposite.add(s.id)
+      if (!s.templateId.trim() || !tplIds.has(s.templateId.trim())) {
+        return t('settings.agent.errUnknownTemplate', {
+          name: s.templateId || '?',
+        })
+      }
     } else if (s.kind === 'node') {
       if (seenNodeIds.has(s.id)) return t('settings.agent.errDuplicateNodeId')
       seenNodeIds.add(s.id)
@@ -354,33 +440,38 @@ async function persistGraph(payload?: {
   steps: AgentPipelineStepConfig[]
   edges: AgentFlowEdgeConfig[]
   positions?: AgentFlowPositions
+  templates?: AgentGraphTemplate[]
 }): Promise<boolean> {
   const steps = payload?.steps ?? localSteps.value
   const edges = payload?.edges ?? localEdges.value
   const positions = payload?.positions ?? localPositions.value
-  const err = validateLocal(steps, edges)
+  const templates = payload?.templates ?? localTemplates.value
+  const err = validateLocal(steps, edges, templates)
   if (err) {
     errorText.value = err
     return false
   }
-  const ok = await store.saveGraph({ steps, edges, positions })
-  if (ok) {
-    stepsDirty.value = false
-    if (payload) {
-      if (steps.length === 0) {
-        syncLocalFromStore()
-      } else {
-        localSteps.value = cloneSteps(steps)
-        localEdges.value = JSON.parse(
-          JSON.stringify(edges),
-        ) as AgentFlowEdgeConfig[]
-        localPositions.value = JSON.parse(
-          JSON.stringify(positions),
-        ) as AgentFlowPositions
+  return enqueuePersist(async () => {
+    const ok = await store.saveGraph({ steps, edges, positions, templates })
+    if (ok) {
+      stepsDirty.value = false
+      if (payload) {
+        if (steps.length === 0 && (templates?.length ?? 0) === 0) {
+          syncLocalFromStore()
+        } else {
+          localSteps.value = cloneSteps(steps)
+          localEdges.value = JSON.parse(
+            JSON.stringify(edges),
+          ) as AgentFlowEdgeConfig[]
+          localPositions.value = JSON.parse(
+            JSON.stringify(positions),
+          ) as AgentFlowPositions
+          localTemplates.value = cloneTemplates(templates)
+        }
       }
     }
-  }
-  return ok
+    return ok
+  })
 }
 
 function placeStep(step: AgentPipelineStepConfig): AgentFlowPositions {
@@ -488,6 +579,234 @@ function addPluginNode(entry: AgentNodeCatalogEntry) {
   })
 }
 
+function addEmptyTemplate() {
+  const id = `tpl_${Date.now().toString(36)}`
+  const tpl = seedEmptyTemplate(id, t('settings.agent.newTemplateTitle'))
+  const next = [...localTemplates.value, tpl]
+  localTemplates.value = next
+  stepsDirty.value = true
+  void persistGraph({
+    steps: localSteps.value,
+    edges: localEdges.value,
+    positions: localPositions.value,
+    templates: next,
+  }).then((ok) => {
+    if (ok) openDrillDown(id)
+  })
+}
+
+function importSampleTemplate() {
+  const sample = seedSampleBranchTemplate()
+  if (localTemplates.value.some((t) => t.id === sample.id)) {
+    errorText.value = t('settings.agent.errSampleAlreadyImported')
+    return
+  }
+  const next = [...localTemplates.value, sample]
+  localTemplates.value = next
+  stepsDirty.value = true
+  void persistGraph({
+    steps: localSteps.value,
+    edges: localEdges.value,
+    positions: localPositions.value,
+    templates: next,
+  })
+}
+
+function addCompositeNode() {
+  if (localTemplates.value.length === 0) {
+    errorText.value = t('settings.agent.errNeedTemplateFirst')
+    return
+  }
+  ensureSkeleton()
+  const id = `cp_${Date.now().toString(36)}`
+  const templateId = localTemplates.value[localTemplates.value.length - 1]!.id
+  const step: AgentPipelineStepConfig = {
+    kind: 'composite',
+    id,
+    templateId,
+  }
+  const next = [...localSteps.value, step]
+  const positions = placeStep(step)
+  localSteps.value = next
+  localPositions.value = positions
+  stepsDirty.value = true
+  void persistGraph({
+    steps: next,
+    edges: localEdges.value,
+    positions,
+  })
+}
+
+function openDrillDown(templateId: string) {
+  const tpl = localTemplates.value.find((t) => t.id === templateId)
+  if (!tpl) return
+  drillTemplateId.value = templateId
+  drillTitle.value = tpl.title?.trim() || templateId
+  drillSteps.value = cloneSteps(tpl.steps)
+  drillEdges.value = JSON.parse(
+    JSON.stringify(tpl.edges ?? []),
+  ) as AgentFlowEdgeConfig[]
+  drillPositions.value = JSON.parse(
+    JSON.stringify(tpl.positions ?? {}),
+  ) as AgentFlowPositions
+  drillError.value = ''
+  drillDirty.value = false
+  drillOpen.value = true
+}
+
+function placeDrillStep(step: AgentPipelineStepConfig): AgentFlowPositions {
+  const id = stepNodeId(step)
+  const pos =
+    drillCanvasRef.value?.getPlacementPosition?.() ?? { x: 40, y: 40 }
+  return { ...drillPositions.value, [id]: pos }
+}
+
+async function persistDrillGraph(payload?: {
+  steps: AgentPipelineStepConfig[]
+  edges: AgentFlowEdgeConfig[]
+  positions: AgentFlowPositions
+}): Promise<boolean> {
+  const tid = drillTemplateId.value
+  if (!tid) return false
+  const steps = payload?.steps ?? drillSteps.value
+  const edges = payload?.edges ?? drillEdges.value
+  const positions = payload?.positions ?? drillPositions.value
+  const pathResult = validateTemplateLocal(steps, edges)
+  if ('error' in pathResult) {
+    drillError.value = t(`settings.agent.${pathResult.error}`)
+    return false
+  }
+  drillError.value = ''
+  drillSteps.value = steps
+  drillEdges.value = edges
+  drillPositions.value = positions
+  drillDirty.value = true
+  const nextTpl: AgentGraphTemplate = {
+    id: tid,
+    title: drillTitle.value.trim() || undefined,
+    steps: cloneSteps(steps),
+    edges: JSON.parse(JSON.stringify(edges)) as AgentFlowEdgeConfig[],
+    positions: JSON.parse(JSON.stringify(positions)) as AgentFlowPositions,
+  }
+  const templates = localTemplates.value.map((t) =>
+    t.id === tid ? nextTpl : t,
+  )
+  localTemplates.value = templates
+  stepsDirty.value = true
+  const ok = await persistGraph({
+    steps: localSteps.value,
+    edges: localEdges.value,
+    positions: localPositions.value,
+    templates,
+  })
+  if (ok) drillDirty.value = false
+  return ok
+}
+
+function onDrillCanvasGraph(payload: {
+  steps: AgentPipelineStepConfig[]
+  edges: AgentFlowEdgeConfig[]
+  positions: AgentFlowPositions
+}) {
+  if (saving.value) return
+  drillSteps.value = payload.steps
+  drillEdges.value = payload.edges
+  drillPositions.value = payload.positions
+  drillDirty.value = true
+  const pathResult = validateTemplateLocal(payload.steps, payload.edges)
+  if ('error' in pathResult) {
+    drillError.value = t(`settings.agent.${pathResult.error}`)
+    return
+  }
+  drillError.value = ''
+  void persistDrillGraph(payload)
+}
+
+function drillActivateTool(tool: AgentToolCatalogEntry) {
+  if (drillSteps.value.some((s) => s.kind === 'tool' && s.toolName === tool.name)) {
+    return
+  }
+  const step: AgentPipelineStepConfig = {
+    kind: 'tool',
+    toolName: tool.name,
+    required: tool.source === 'core',
+    maxCalls:
+      !Number.isFinite(tool.maxCallsPerTurn) || tool.maxCallsPerTurn > 32
+        ? 'unlimited'
+        : tool.maxCallsPerTurn,
+  }
+  const steps = [...drillSteps.value, step]
+  const positions = placeDrillStep(step)
+  persistDrillGraph({ steps, edges: drillEdges.value, positions })
+}
+
+function drillAddBranch() {
+  const id = `br_${Date.now().toString(36)}`
+  const step: AgentPipelineStepConfig = {
+    kind: 'branch',
+    id,
+    predicate: { type: 'prev_node_ok', ok: true },
+  }
+  const steps = [...drillSteps.value, step]
+  const positions = placeDrillStep(step)
+  persistDrillGraph({ steps, edges: drillEdges.value, positions })
+}
+
+function drillAddPluginNode(entry: AgentNodeCatalogEntry) {
+  const id = `nd_${Date.now().toString(36)}`
+  const step: AgentPipelineStepConfig = {
+    kind: 'node',
+    id,
+    type: entry.type,
+    pluginId: entry.pluginId,
+  }
+  const steps = [...drillSteps.value, step]
+  const positions = placeDrillStep(step)
+  persistDrillGraph({ steps, edges: drillEdges.value, positions })
+}
+
+function drillRemoveStep(index: number) {
+  const s = drillSteps.value[index]
+  if (!s || s.kind === 'start' || s.kind === 'end') return
+  const removedId = stepNodeId(s)
+  const steps = drillSteps.value.filter((_, i) => i !== index)
+  const edges = drillEdges.value.filter(
+    (e) => e.source !== removedId && e.target !== removedId,
+  )
+  const positions = { ...drillPositions.value }
+  delete positions[removedId]
+  const pathResult = validateTemplateLocal(steps, edges)
+  if ('error' in pathResult) {
+    drillSteps.value = steps
+    drillEdges.value = edges
+    drillPositions.value = positions
+    drillDirty.value = true
+    drillError.value = t(`settings.agent.${pathResult.error}`)
+    return
+  }
+  persistDrillGraph({ steps, edges, positions })
+}
+
+function drillOpenEdit(index: number) {
+  // 子图内复用主编辑弹窗（禁 prose/fork/join/composite）
+  const s = drillSteps.value[index]
+  if (!s || s.kind === 'start' || s.kind === 'end') return
+  editIndex.value = index
+  editDraft.value = cloneStep(s)
+  editUnlimited.value =
+    s.kind === 'tool' && s.maxCalls === 'unlimited'
+  editError.value = ''
+  editOpen.value = true
+}
+
+async function closeDrillDown() {
+  if (drillDirty.value && drillTemplateId.value) {
+    await persistDrillGraph()
+  }
+  drillOpen.value = false
+  drillTemplateId.value = null
+}
+
 function removeStep(index: number) {
   const s = localSteps.value[index]
   if (!s || s.kind === 'prose' || s.kind === 'start' || s.kind === 'end') {
@@ -592,6 +911,33 @@ function saveEdit() {
     editError.value = t('settings.agent.errBranchCode')
     return
   }
+  if (draft.kind === 'composite') {
+    const tid = draft.templateId.trim()
+    if (!tid || !localTemplates.value.some((t) => t.id === tid)) {
+      editError.value = t('settings.agent.errUnknownTemplate', {
+        name: tid || '?',
+      })
+      return
+    }
+    draft.templateId = tid
+  }
+  // 下钻层打开时，编辑的是模板内节点
+  if (drillOpen.value && drillTemplateId.value) {
+    const next = [...drillSteps.value]
+    next[idx] = draft
+    const pathResult = validateTemplateLocal(next, drillEdges.value)
+    if ('error' in pathResult) {
+      editError.value = t(`settings.agent.${pathResult.error}`)
+      return
+    }
+    editOpen.value = false
+    persistDrillGraph({
+      steps: next,
+      edges: drillEdges.value,
+      positions: drillPositions.value,
+    })
+    return
+  }
   const next = [...localSteps.value]
   next[idx] = draft
   const err = validateLocal(next, localEdges.value)
@@ -612,7 +958,12 @@ function saveEdit() {
 function resetToDefaultPipeline() {
   // 落盘空文档 → GET 用最小种子 + usingDefault；禁止写回旧多工具链
   stepsDirty.value = true
-  void persistGraph({ steps: [], edges: [], positions: {} }).then((ok) => {
+  void persistGraph({
+    steps: [],
+    edges: [],
+    positions: {},
+    templates: [],
+  }).then((ok) => {
     if (ok) syncLocalFromStore()
   })
 }
@@ -859,10 +1210,75 @@ function resetToDefaultPipeline() {
                         />
                       </template>
                     </v-list-item>
-                    <v-list-item disabled>
+                    <v-list-item v-if="showCompositePalette">
                       <v-list-item-title>
-                        {{ $t('settings.agent.controlComingSoon') }}
+                        {{ $t('settings.agent.compositeNode') }}
                       </v-list-item-title>
+                      <v-list-item-subtitle>subgraph</v-list-item-subtitle>
+                      <template #append>
+                        <v-btn
+                          icon="mdi-plus"
+                          size="small"
+                          variant="text"
+                          :disabled="saving || localTemplates.length === 0"
+                          @click="addCompositeNode"
+                        />
+                      </template>
+                    </v-list-item>
+                    <v-divider
+                      v-if="showCompositePalette"
+                      class="my-2"
+                    />
+                    <v-list-subheader v-if="showCompositePalette">
+                      {{ $t('settings.agent.templatesSection') }}
+                    </v-list-subheader>
+                    <v-list-item v-if="showCompositePalette">
+                      <v-list-item-title>
+                        {{ $t('settings.agent.newTemplate') }}
+                      </v-list-item-title>
+                      <template #append>
+                        <v-btn
+                          icon="mdi-plus"
+                          size="small"
+                          variant="text"
+                          :disabled="saving"
+                          @click="addEmptyTemplate"
+                        />
+                      </template>
+                    </v-list-item>
+                    <v-list-item v-if="showCompositePalette">
+                      <v-list-item-title>
+                        {{ $t('settings.agent.importSampleTemplate') }}
+                      </v-list-item-title>
+                      <template #append>
+                        <v-btn
+                          icon="mdi-download-outline"
+                          size="small"
+                          variant="text"
+                          :disabled="saving"
+                          @click="importSampleTemplate"
+                        />
+                      </template>
+                    </v-list-item>
+                    <v-list-item
+                      v-for="tpl in localTemplates"
+                      v-show="showCompositePalette"
+                      :key="`tpl:${tpl.id}`"
+                    >
+                      <v-list-item-title>
+                        {{ tpl.title?.trim() || tpl.id }}
+                      </v-list-item-title>
+                      <v-list-item-subtitle>{{ tpl.id }}</v-list-item-subtitle>
+                      <template #append>
+                        <v-btn
+                          icon="mdi-pencil-outline"
+                          size="small"
+                          variant="text"
+                          :disabled="saving"
+                          :title="$t('settings.agent.editSubgraph')"
+                          @click="openDrillDown(tpl.id)"
+                        />
+                      </template>
                     </v-list-item>
                   </v-list>
                 </v-expansion-panel-text>
@@ -974,9 +1390,11 @@ function resetToDefaultPipeline() {
                   ? $t('settings.agent.editFork')
                   : editDraft.kind === 'join'
                     ? $t('settings.agent.editJoin')
-                    : editDraft.kind === 'node'
-                      ? $t('settings.agent.editPluginNode')
-                      : $t('settings.agent.editTool')
+                    : editDraft.kind === 'composite'
+                      ? $t('settings.agent.editComposite')
+                      : editDraft.kind === 'node'
+                        ? $t('settings.agent.editPluginNode')
+                        : $t('settings.agent.editTool')
           }}
         </v-card-title>
         <v-card-text>
@@ -1197,6 +1615,48 @@ function resetToDefaultPipeline() {
               class="mb-2"
             />
           </template>
+          <template v-else-if="editDraft.kind === 'composite'">
+            <p
+              v-if="editCatalogDescription"
+              class="text-caption text-medium-emphasis mb-3"
+            >
+              {{ editCatalogDescription }}
+            </p>
+            <v-text-field
+              v-model="editDraft.title"
+              density="compact"
+              :label="$t('settings.agent.fieldTitle')"
+              class="mb-2"
+            />
+            <v-select
+              v-model="editDraft.templateId"
+              density="compact"
+              :items="
+                localTemplates.map((tpl) => ({
+                  title: tpl.title?.trim() || tpl.id,
+                  value: tpl.id,
+                }))
+              "
+              :label="$t('settings.agent.fieldTemplateId')"
+              class="mb-2"
+            />
+            <v-btn
+              variant="tonal"
+              color="primary"
+              block
+              class="mb-1"
+              :disabled="!editDraft.templateId"
+              @click="
+                () => {
+                  const tid = editDraft?.kind === 'composite' ? editDraft.templateId : ''
+                  editOpen = false
+                  if (tid) openDrillDown(tid)
+                }
+              "
+            >
+              {{ $t('settings.agent.editSubgraph') }}
+            </v-btn>
+          </template>
           <template v-else-if="editDraft.kind === 'node'">
             <p class="text-body-2 mb-1">
               {{ editDraft.type }}
@@ -1249,6 +1709,169 @@ function resetToDefaultPipeline() {
             {{ $t('settings.agent.save') }}
           </v-btn>
         </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- G3 下钻：编辑 GraphTemplate -->
+    <v-dialog
+      v-model="drillOpen"
+      fullscreen
+      transition="dialog-bottom-transition"
+      :scrim="true"
+    >
+      <v-card class="agent-graph-dialog agent-graph-dialog--drill">
+        <v-toolbar density="comfortable" color="surface">
+          <v-btn icon="mdi-arrow-left" variant="text" @click="closeDrillDown" />
+          <v-toolbar-title>
+            {{ $t('settings.agent.editSubgraph') }}
+            <span class="text-medium-emphasis text-body-2 ms-2">
+              {{ drillTitle || drillTemplateId }}
+            </span>
+          </v-toolbar-title>
+          <v-spacer />
+          <v-text-field
+            v-model="drillTitle"
+            density="compact"
+            hide-details
+            style="max-width: 14rem"
+            :label="$t('settings.agent.fieldTitle')"
+            class="me-3"
+            @change="persistDrillGraph()"
+          />
+          <v-btn variant="text" @click="closeDrillDown">
+            {{ $t('settings.agent.closeGraphEditor') }}
+          </v-btn>
+        </v-toolbar>
+        <v-alert
+          v-if="drillError"
+          type="error"
+          density="compact"
+          variant="tonal"
+          class="ma-3 mb-0"
+          closable
+          @click:close="drillError = ''"
+        >
+          {{ drillError }}
+        </v-alert>
+        <div class="agent-graph-dialog__body">
+          <aside class="agent-graph-dialog__side">
+            <v-list density="compact">
+              <v-list-subheader>
+                {{ $t('settings.agent.paletteSystem') }}
+              </v-list-subheader>
+              <v-list-item
+                v-for="tool in systemTools"
+                :key="`drill-sys:${tool.name}`"
+                :disabled="
+                  drillSteps.some(
+                    (s) => s.kind === 'tool' && s.toolName === tool.name,
+                  )
+                "
+              >
+                <v-list-item-title>
+                  {{ resolveToolUiTitle(tool) }}
+                </v-list-item-title>
+                <template #append>
+                  <v-btn
+                    icon="mdi-plus"
+                    size="small"
+                    variant="text"
+                    :disabled="
+                      saving ||
+                      drillSteps.some(
+                        (s) => s.kind === 'tool' && s.toolName === tool.name,
+                      )
+                    "
+                    @click="drillActivateTool(tool)"
+                  />
+                </template>
+              </v-list-item>
+              <v-list-subheader>
+                {{ $t('settings.agent.paletteControl') }}
+              </v-list-subheader>
+              <v-list-item>
+                <v-list-item-title>
+                  {{ $t('settings.agent.branchNode') }}
+                </v-list-item-title>
+                <template #append>
+                  <v-btn
+                    icon="mdi-plus"
+                    size="small"
+                    variant="text"
+                    :disabled="saving"
+                    @click="drillAddBranch"
+                  />
+                </template>
+              </v-list-item>
+              <v-list-subheader>
+                {{ $t('settings.agent.palettePlugin') }}
+              </v-list-subheader>
+              <v-list-item
+                v-for="node in pluginNodes"
+                :key="`drill-node:${node.pluginId}:${node.type}`"
+              >
+                <v-list-item-title>
+                  {{ resolveNodeUiTitle(node) }}
+                </v-list-item-title>
+                <template #append>
+                  <v-btn
+                    icon="mdi-plus"
+                    size="small"
+                    variant="text"
+                    :disabled="saving"
+                    @click="drillAddPluginNode(node)"
+                  />
+                </template>
+              </v-list-item>
+              <v-list-item
+                v-for="tool in pluginTools"
+                :key="`drill-ptool:${tool.name}`"
+                :disabled="
+                  drillSteps.some(
+                    (s) => s.kind === 'tool' && s.toolName === tool.name,
+                  )
+                "
+              >
+                <v-list-item-title>
+                  {{ resolveToolUiTitle(tool) }}
+                </v-list-item-title>
+                <template #append>
+                  <v-btn
+                    icon="mdi-plus"
+                    size="small"
+                    variant="text"
+                    :disabled="
+                      saving ||
+                      drillSteps.some(
+                        (s) => s.kind === 'tool' && s.toolName === tool.name,
+                      )
+                    "
+                    @click="drillActivateTool(tool)"
+                  />
+                </template>
+              </v-list-item>
+            </v-list>
+            <p class="text-caption text-medium-emphasis pa-3">
+              {{ $t('settings.agent.templateEditorHint') }}
+            </p>
+          </aside>
+          <div class="agent-graph-dialog__canvas-wrap">
+            <AgentFlowCanvas
+              v-if="drillOpen"
+              ref="drillCanvasRef"
+              mode="edit"
+              :steps="drillSteps"
+              :edges="drillEdges"
+              :positions="drillPositions"
+              :phase-of="phaseOf"
+              :label-of="labelOf"
+              :disabled="saving"
+              @update:graph="onDrillCanvasGraph"
+              @edit="drillOpenEdit"
+              @remove="drillRemoveStep"
+            />
+          </div>
+        </div>
       </v-card>
     </v-dialog>
   </div>

@@ -156,6 +156,7 @@ export function buildAgentToolsSystemPadFromGraph(
   }
   const branchCount = steps.filter((s) => s.kind === 'branch').length
   const forkCount = steps.filter((s) => s.kind === 'fork').length
+  const compositeCount = steps.filter((s) => s.kind === 'composite').length
   const uniqueTools = [...new Set(toolLines)]
 
   const lines: string[] = [
@@ -180,6 +181,11 @@ export function buildAgentToolsSystemPadFromGraph(
   if (forkCount > 0) {
     lines.push(
       `This graph has ${forkCount} fork node(s); parallel arm tools are executed by sub-agents, not as a sequential main-cursor list.`,
+    )
+  }
+  if (compositeCount > 0) {
+    lines.push(
+      `This graph has ${compositeCount} composite node(s); nested subgraph tools are offered only while that subgraph is active.`,
     )
   }
   if (uniqueTools.length > 0) {

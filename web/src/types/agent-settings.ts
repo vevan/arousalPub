@@ -62,6 +62,13 @@ export type AgentPipelineStepConfig =
       pluginId: string
       title?: string
     }
+  | {
+      /** 引用可复用子图模板（DOC/53 G3） */
+      kind: 'composite'
+      id: string
+      templateId: string
+      title?: string
+    }
 
 export type AgentFlowEdgeConfig = {
   id: string
@@ -74,6 +81,15 @@ export type AgentFlowEdgeConfig = {
 /** 画布节点坐标（键 = stepNodeId）；自由布局，不强制自上而下 */
 export type AgentFlowPositions = Record<string, { x: number; y: number }>
 
+/** 可复用子图（DOC/53 G3） */
+export type AgentGraphTemplate = {
+  id: string
+  title?: string
+  steps: AgentPipelineStepConfig[]
+  edges: AgentFlowEdgeConfig[]
+  positions?: AgentFlowPositions
+}
+
 export type AgentSettingsDocument = {
   schemaVersion: 1
   agentMode: AgentMode
@@ -83,6 +99,8 @@ export type AgentSettingsDocument = {
   edges?: AgentFlowEdgeConfig[]
   /** 自由布局坐标 */
   positions?: AgentFlowPositions
+  /** 子图模板库 */
+  templates?: AgentGraphTemplate[]
   updatedAt?: string
 }
 

@@ -4,8 +4,12 @@ import { createAgentGraphRuntime } from '../src/agent/agent-graph-runtime.js'
 import {
   needsAgentGraphRuntime,
   needsAgentNodeDispatch,
+  seedSampleBranchTemplate,
   validateAgentGraph,
+  validateAgentGraphTemplate,
+  validateCompositesAgainstTemplates,
 } from '../src/agent/agent-graph.js'
+import type { AgentGraphTemplate } from '../src/agent/agent-settings-types.js'
 import { runAgentLoop } from '../src/agent/agent-loop.js'
 import type { AgentToolDefinition, AssistantModelTurn } from '../src/agent/types.js'
 
@@ -934,5 +938,317 @@ describe('agent graph runtime G6 fork/join', () => {
         ),
       /join_without_fork/,
     )
+  })
+})
+
+describe('agent graph runtime G3 composite', () => {
+  const toolTpl: AgentGraphTemplate = {
+    id: 'read-once',
+    title: 'Read once',
+    steps: [
+      { kind: 'start' },
+      {
+        kind: 'tool',
+        toolName: 'lore_search',
+        required: true,
+        maxCalls: 1,
+      },
+      { kind: 'end' },
+    ],
+    edges: [
+      { id: 't1', source: 'start', target: 'tool:lore_search' },
+      { id: 't2', source: 'tool:lore_search', target: 'end' },
+    ],
+  }
+
+  it('validates sample template and composite refs', () => {
+    const sample = seedSampleBranchTemplate()
+    validateAgentGraphTemplate(sample, new Map())
+    const steps = [
+      { kind: 'start' as const },
+      {
+        kind: 'composite' as const,
+        id: 'c1',
+        templateId: sample.id,
+      },
+      { kind: 'prose' as const },
+      { kind: 'end' as const },
+    ]
+    const edges = [
+      { id: 'e1', source: 'start', target: 'composite:c1' },
+      { id: 'e2', source: 'composite:c1', target: 'prose' },
+      { id: 'e3', source: 'prose', target: 'end' },
+    ]
+    validateAgentGraph(steps, edges, new Map())
+    validateCompositesAgainstTemplates(steps, edges, [sample])
+    assert.equal(needsAgentGraphRuntime(steps, edges), true)
+  })
+
+  it('expands composite: settles nested tool then continues to prose', async () => {
+    const steps = [
+      { kind: 'start' as const },
+      {
+        kind: 'composite' as const,
+        id: 'c1',
+        templateId: 'read-once',
+      },
+      { kind: 'prose' as const },
+      { kind: 'end' as const },
+    ]
+    const edges = [
+      { id: 'e1', source: 'start', target: 'composite:c1' },
+      { id: 'e2', source: 'composite:c1', target: 'prose' },
+      { id: 'e3', source: 'prose', target: 'end' },
+    ]
+    validateAgentGraph(steps, edges, new Map([['lore_search', 'read']]))
+    validateCompositesAgainstTemplates(steps, edges, [toolTpl])
+
+    const rt = createAgentGraphRuntime({
+      steps,
+      edges,
+      toolDefinitions: [loreDef],
+      toolMeta: [{ name: 'lore_search', phase: 'read', maxCallsPerTurn: 1 }],
+      templates: [toolTpl],
+      runNode: async () => ({ ok: true as const, outputs: { ok: true } }),
+    })
+
+    await rt.settlePending()
+    assert.equal(rt.settleFault?.(), null)
+    assert.equal(rt.currentStage().offer[0]?.toolName, 'lore_search')
+
+    let loreCalls = 0
+    const result = await runAgentLoop({
+      messages: [{ role: 'user', content: 'hi' }],
+      settlePending: () => rt.settlePending(),
+      pipelineFault: () => rt.settleFault?.() ?? null,
+      isPipelineComplete: () =>
+        rt.currentStage().id === 'end' && !rt.settleFault?.(),
+      resolveTools: () => rt.offerToolDefinitions(),
+      resolveToolChoice: () => rt.toolChoice(),
+      prepareStepMessages: ({ messages }) => {
+        const instruction = rt.consumeStageEnterInstruction()
+        if (instruction) messages.push({ role: 'user', content: instruction })
+      },
+      missingStageRequired: () => rt.missingRequired(),
+      executeTool: async (name) => {
+        const gate = rt.assertCallAllowed(name)
+        if (!gate.ok) {
+          return { ok: false as const, code: gate.code, detail: gate.detail }
+        }
+        if (name === 'lore_search') loreCalls += 1
+        rt.onToolSuccess(name)
+        await rt.settlePending()
+        return { ok: true as const, content: '{"hits":[]}' }
+      },
+      complete: async ({ tools }): Promise<AssistantModelTurn> => {
+        const offered = tools?.[0]?.function.name
+        if (offered === 'lore_search') {
+          return {
+            content: '',
+            toolCalls: [
+              {
+                id: 'c-lore',
+                type: 'function',
+                function: { name: 'lore_search', arguments: '{}' },
+              },
+            ],
+            finishReason: 'tool_calls',
+          }
+        }
+        const turn = {
+          content: 'after composite',
+          toolCalls: [] as AssistantModelTurn['toolCalls'],
+          finishReason: 'stop' as const,
+        }
+        if (rt.currentStage().kind === 'prose') {
+          rt.onProseCommitted()
+          await rt.settlePending()
+        }
+        return turn
+      },
+    })
+    assert.equal(result.ok, true)
+    assert.equal(loreCalls, 1)
+    assert.equal(result.content, 'after composite')
+    assert.equal(rt.currentStage().id, 'end')
+  })
+
+  it('unknown template → settleFault', async () => {
+    const steps = [
+      { kind: 'start' as const },
+      {
+        kind: 'composite' as const,
+        id: 'c1',
+        templateId: 'missing',
+      },
+      { kind: 'prose' as const },
+      { kind: 'end' as const },
+    ]
+    const edges = [
+      { id: 'e1', source: 'start', target: 'composite:c1' },
+      { id: 'e2', source: 'composite:c1', target: 'prose' },
+      { id: 'e3', source: 'prose', target: 'end' },
+    ]
+    const rt = createAgentGraphRuntime({
+      steps,
+      edges,
+      toolDefinitions: [loreDef],
+      toolMeta: [{ name: 'lore_search', phase: 'read', maxCallsPerTurn: 1 }],
+      templates: [],
+      runNode: async () => ({ ok: true as const, outputs: { ok: true } }),
+    })
+    await rt.settlePending()
+    assert.equal(rt.settleFault?.(), 'unknown_template:missing')
+  })
+
+  it('preserves parent predicate through sample-branch composite', async () => {
+    const sample = seedSampleBranchTemplate()
+    const steps = [
+      { kind: 'start' as const },
+      {
+        kind: 'tool' as const,
+        toolName: 'lore_search',
+        required: true,
+        maxCalls: 1,
+      },
+      {
+        kind: 'composite' as const,
+        id: 'c1',
+        templateId: sample.id,
+      },
+      {
+        kind: 'branch' as const,
+        id: 'after',
+        predicate: { type: 'prev_tool_ok' as const, ok: true },
+      },
+      {
+        kind: 'tool' as const,
+        toolName: 'trace_patch',
+        required: true,
+        maxCalls: 1,
+      },
+      {
+        kind: 'tool' as const,
+        toolName: 'trace_init',
+        required: true,
+        maxCalls: 1,
+      },
+      { kind: 'prose' as const },
+      { kind: 'end' as const },
+    ]
+    const edges = [
+      { id: 'e1', source: 'start', target: 'tool:lore_search' },
+      { id: 'e2', source: 'tool:lore_search', target: 'composite:c1' },
+      { id: 'e3', source: 'composite:c1', target: 'branch:after' },
+      {
+        id: 'e4',
+        source: 'branch:after',
+        target: 'tool:trace_patch',
+        sourceHandle: 'then',
+      },
+      {
+        id: 'e5',
+        source: 'branch:after',
+        target: 'tool:trace_init',
+        sourceHandle: 'else',
+      },
+      { id: 'e6', source: 'tool:trace_patch', target: 'prose' },
+      { id: 'e7', source: 'tool:trace_init', target: 'prose' },
+      { id: 'e8', source: 'prose', target: 'end' },
+    ]
+    const rt = createAgentGraphRuntime({
+      steps,
+      edges,
+      toolDefinitions: [loreDef, patchDef, initDef],
+      toolMeta: [
+        { name: 'lore_search', phase: 'read', maxCallsPerTurn: 1 },
+        { name: 'trace_patch', phase: 'write', maxCallsPerTurn: 1 },
+        { name: 'trace_init', phase: 'write', maxCallsPerTurn: 1 },
+      ],
+      templates: [sample],
+      runNode: async () => ({ ok: true as const, outputs: { ok: true } }),
+    })
+    await rt.settlePending()
+    assert.equal(rt.currentStage().offer[0]?.toolName, 'lore_search')
+    rt.onToolSuccess('lore_search')
+    await rt.settlePending()
+    assert.equal(rt.settleFault?.(), null)
+    // sample-branch 无 tool 更新谓词；须保留 lore 成功 → then = trace_patch
+    assert.equal(rt.currentStage().offer[0]?.toolName, 'trace_patch')
+  })
+
+  it('shares tool call budget across composite boundary', async () => {
+    const tpl: AgentGraphTemplate = {
+      id: 'use-lore',
+      steps: [
+        { kind: 'start' },
+        {
+          kind: 'tool',
+          toolName: 'lore_search',
+          required: true,
+          maxCalls: 1,
+        },
+        { kind: 'end' },
+      ],
+      edges: [
+        { id: 'a', source: 'start', target: 'tool:lore_search' },
+        { id: 'b', source: 'tool:lore_search', target: 'end' },
+      ],
+    }
+    const rt = createAgentGraphRuntime({
+      steps: [
+        { kind: 'start' as const },
+        { kind: 'composite' as const, id: 'c1', templateId: 'use-lore' },
+        { kind: 'prose' as const },
+        { kind: 'end' as const },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'composite:c1' },
+        { id: 'e2', source: 'composite:c1', target: 'prose' },
+        { id: 'e3', source: 'prose', target: 'end' },
+      ],
+      toolDefinitions: [loreDef],
+      toolMeta: [{ name: 'lore_search', phase: 'read', maxCallsPerTurn: 1 }],
+      templates: [tpl],
+      runNode: async () => ({ ok: true as const, outputs: { ok: true } }),
+    })
+    await rt.settlePending()
+    rt.onToolSuccess('lore_search')
+    await rt.settlePending()
+    // 子图计数落在父 runtime 共享 Map 上
+    assert.equal(rt.successfulCallCount('lore_search'), 1)
+    assert.equal(rt.currentStage().id, 'prose')
+  })
+
+  it('composite without outgoing edge → composite_no_out latch', async () => {
+    const tpl: AgentGraphTemplate = {
+      id: 'empty-pass',
+      steps: [
+        { kind: 'start' },
+        { kind: 'end' },
+      ],
+      edges: [{ id: 'a', source: 'start', target: 'end' }],
+    }
+    const rt = createAgentGraphRuntime({
+      steps: [
+        { kind: 'start' as const },
+        { kind: 'composite' as const, id: 'c1', templateId: 'empty-pass' },
+        { kind: 'prose' as const },
+        { kind: 'end' as const },
+      ],
+      // 故意不连 composite→prose
+      edges: [
+        { id: 'e1', source: 'start', target: 'composite:c1' },
+        { id: 'e3', source: 'prose', target: 'end' },
+      ],
+      toolDefinitions: [loreDef],
+      toolMeta: [{ name: 'lore_search', phase: 'read', maxCallsPerTurn: 1 }],
+      templates: [tpl],
+      runNode: async () => ({ ok: true as const, outputs: { ok: true } }),
+    })
+    await rt.settlePending()
+    assert.equal(rt.settleFault?.(), 'composite_no_out')
+    await rt.settlePending()
+    assert.equal(rt.settleFault?.(), 'composite_no_out')
   })
 })

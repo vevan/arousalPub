@@ -43,6 +43,20 @@
   min-width: 9.5rem;
 }
 
+.agent-flow-node--composite {
+  border-color: rgba(var(--v-theme-primary), 0.55);
+  border-left-width: 3px;
+  background: rgba(var(--v-theme-primary), 0.1);
+  min-width: 10rem;
+}
+
+.agent-flow-node__meta {
+  margin-top: 0.2rem;
+  font-size: 0.65rem;
+  color: rgba(var(--v-theme-on-surface), 0.55);
+  word-break: break-all;
+}
+
 .agent-flow-node__ports--center {
   justify-content: center;
 }

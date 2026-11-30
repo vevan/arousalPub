@@ -7,6 +7,7 @@ import { AgentSettingsValidationError } from './agent-settings-error.js'
 import type {
   AgentFlowEdgeConfig,
   AgentFlowPositions,
+  AgentGraphTemplate,
   AgentPipelineStepConfig,
 } from './agent-settings-types.js'
 
@@ -17,6 +18,7 @@ export function agentStepNodeId(step: AgentPipelineStepConfig): string {
   if (step.kind === 'branch') return `branch:${step.id}`
   if (step.kind === 'fork') return `fork:${step.id}`
   if (step.kind === 'join') return `join:${step.id}`
+  if (step.kind === 'composite') return `composite:${step.id}`
   if (step.kind === 'node') return `node:${step.id}`
   return `tool:${step.toolName}`
 }
@@ -171,6 +173,7 @@ export function validateAgentGraph(
   const seenBranchIds = new Set<string>()
   const seenForkIds = new Set<string>()
   const seenJoinIds = new Set<string>()
+  const seenCompositeIds = new Set<string>()
   const seenNodeIds = new Set<string>()
   for (const s of steps) {
     if (s.kind === 'tool') {
@@ -203,6 +206,14 @@ export function validateAgentGraph(
       seenJoinIds.add(s.id)
       if (s.wait !== undefined && s.wait !== 'all') {
         throw new AgentSettingsValidationError('join_wait_invalid')
+      }
+    } else if (s.kind === 'composite') {
+      if (seenCompositeIds.has(s.id)) {
+        throw new AgentSettingsValidationError('duplicate_composite_id')
+      }
+      seenCompositeIds.add(s.id)
+      if (!s.templateId.trim()) {
+        throw new AgentSettingsValidationError('composite_template_required')
       }
     } else if (s.kind === 'node') {
       if (seenNodeIds.has(s.id)) {
@@ -499,7 +510,7 @@ export function reachableNodeIdsFromStart(
 }
 
 /**
- * 可达集含 branch / node / fork / join → 须用图游标运行时（G5/G6）。
+ * 可达集含 branch / node / fork / join / composite → 须用图游标运行时。
  */
 export function needsAgentGraphRuntime(
   steps: AgentPipelineStepConfig[],
@@ -514,12 +525,207 @@ export function needsAgentGraphRuntime(
       s?.kind === 'branch' ||
       s?.kind === 'node' ||
       s?.kind === 'fork' ||
-      s?.kind === 'join'
+      s?.kind === 'join' ||
+      s?.kind === 'composite'
     ) {
       return true
     }
   }
   return false
+}
+
+/** 子图模板：start+end、无 prose、禁止嵌套 composite/fork/join */
+export function validateAgentGraphTemplate(
+  template: AgentGraphTemplate,
+  phaseByTool: ReadonlyMap<string, 'read' | 'write'>,
+): void {
+  const id = template.id?.trim()
+  if (!id) throw new AgentSettingsValidationError('template_id_required')
+  const steps = template.steps
+  if (!Array.isArray(steps) || steps.length === 0) {
+    throw new AgentSettingsValidationError('template_steps_invalid')
+  }
+  const startN = steps.filter((s) => s.kind === 'start').length
+  const endN = steps.filter((s) => s.kind === 'end').length
+  const proseN = steps.filter((s) => s.kind === 'prose').length
+  if (startN !== 1 || endN !== 1) {
+    throw new AgentSettingsValidationError('template_skeleton_required')
+  }
+  if (proseN > 0) {
+    throw new AgentSettingsValidationError('template_prose_forbidden')
+  }
+  const seenTools = new Set<string>()
+  const seenBranchIds = new Set<string>()
+  const seenNodeIds = new Set<string>()
+  for (const s of steps) {
+    if (
+      s.kind === 'composite' ||
+      s.kind === 'fork' ||
+      s.kind === 'join'
+    ) {
+      throw new AgentSettingsValidationError('template_kind_forbidden')
+    }
+    if (s.kind === 'tool') {
+      if (seenTools.has(s.toolName)) {
+        throw new AgentSettingsValidationError('duplicate_tool_in_pipeline')
+      }
+      seenTools.add(s.toolName)
+    } else if (s.kind === 'branch') {
+      if (seenBranchIds.has(s.id)) {
+        throw new AgentSettingsValidationError('duplicate_branch_id')
+      }
+      seenBranchIds.add(s.id)
+    } else if (s.kind === 'node') {
+      if (seenNodeIds.has(s.id)) {
+        throw new AgentSettingsValidationError('duplicate_node_id')
+      }
+      seenNodeIds.add(s.id)
+    }
+  }
+  // 「start 可达 end」+ 非 branch 单出边 + branch handles + 环检测
+  const byId = indexAgentSteps(steps)
+  const edgeList = template.edges ?? []
+  for (const e of edgeList) {
+    if (!byId.has(e.source) || !byId.has(e.target)) {
+      throw new AgentSettingsValidationError('edge_endpoint_missing')
+    }
+  }
+  const outs = agentEdgeAdjacency(edgeList)
+  const indeg = new Map<string, number>()
+  for (const e of edgeList) {
+    indeg.set(e.target, (indeg.get(e.target) ?? 0) + 1)
+  }
+  if ((indeg.get('start') ?? 0) > 0) {
+    throw new AgentSettingsValidationError('start_has_incoming')
+  }
+  if ((outs.get('end')?.length ?? 0) > 0) {
+    throw new AgentSettingsValidationError('end_has_outgoing')
+  }
+  for (const [nid, outEdges] of outs) {
+    const step = byId.get(nid)
+    if (!step) continue
+    if (step.kind === 'branch') {
+      if (outEdges.length > 2) {
+        throw new AgentSettingsValidationError('branch_too_many_outs')
+      }
+      continue
+    }
+    if (outEdges.length > 1) {
+      throw new AgentSettingsValidationError('non_branch_multi_out')
+    }
+  }
+  const reachable = new Set<string>(['start'])
+  const q = ['start']
+  while (q.length) {
+    const cur = q.shift()!
+    for (const e of outs.get(cur) ?? []) {
+      if (reachable.has(e.target)) continue
+      reachable.add(e.target)
+      q.push(e.target)
+    }
+  }
+  if (!reachable.has('end')) {
+    throw new AgentSettingsValidationError('template_path_broken')
+  }
+  for (const nid of reachable) {
+    const step = byId.get(nid)
+    if (!step || step.kind !== 'branch') continue
+    const outEdges = outs.get(nid) ?? []
+    if (outEdges.length === 0) {
+      throw new AgentSettingsValidationError('branch_no_outs')
+    }
+    if (outEdges.length === 2) {
+      const thenN = outEdges.filter((e) => e.sourceHandle === 'then').length
+      const elseN = outEdges.filter((e) => e.sourceHandle === 'else').length
+      if (thenN !== 1 || elseN !== 1) {
+        throw new AgentSettingsValidationError('branch_handles_required')
+      }
+    }
+  }
+  // 可达子图有向环（与主图 validateAgentGraph 一致）
+  const color = new Map<string, 0 | 1 | 2>()
+  const visit = (u: string): void => {
+    color.set(u, 1)
+    for (const e of outs.get(u) ?? []) {
+      if (!reachable.has(e.target)) continue
+      const c = color.get(e.target) ?? 0
+      if (c === 1) {
+        throw new AgentSettingsValidationError('graph_cycle')
+      }
+      if (c === 0) visit(e.target)
+    }
+    color.set(u, 2)
+  }
+  for (const nid of reachable) {
+    if ((color.get(nid) ?? 0) === 0) visit(nid)
+  }
+  if (phaseByTool.size > 0) {
+    for (const nid of reachable) {
+      const s = byId.get(nid)
+      if (!s || s.kind !== 'tool') continue
+      if (!phaseByTool.has(s.toolName)) {
+        throw new AgentSettingsValidationError(`unknown_tool:${s.toolName}`)
+      }
+    }
+  }
+}
+
+/** 主图 composite 须引用已校验的模板 id */
+export function validateCompositesAgainstTemplates(
+  steps: AgentPipelineStepConfig[],
+  edges: AgentFlowEdgeConfig[] | undefined,
+  templates: AgentGraphTemplate[] | undefined,
+): void {
+  const byTpl = new Map(
+    (templates ?? []).map((t) => [t.id.trim(), t] as const),
+  )
+  const byId = indexAgentSteps(steps)
+  const reachable = reachableNodeIdsFromStart(steps, edges ?? [])
+  for (const nid of reachable) {
+    const s = byId.get(nid)
+    if (!s || s.kind !== 'composite') continue
+    const tid = s.templateId.trim()
+    if (!byTpl.has(tid)) {
+      throw new AgentSettingsValidationError(`unknown_template:${tid}`)
+    }
+  }
+}
+
+/** 系统样例：仅结构（start→branch→end），无业务 tool 名 */
+export function seedSampleBranchTemplate(): AgentGraphTemplate {
+  return {
+    id: 'sample-branch',
+    title: 'Sample condition',
+    steps: [
+      { kind: 'start' },
+      {
+        kind: 'branch',
+        id: 'sample_br',
+        predicate: { type: 'prev_node_ok', ok: true },
+      },
+      { kind: 'end' },
+    ],
+    edges: [
+      { id: 'e-s-br', source: 'start', target: 'branch:sample_br' },
+      {
+        id: 'e-br-then',
+        source: 'branch:sample_br',
+        target: 'end',
+        sourceHandle: 'then',
+      },
+      {
+        id: 'e-br-else',
+        source: 'branch:sample_br',
+        target: 'end',
+        sourceHandle: 'else',
+      },
+    ],
+    positions: {
+      start: { x: 120, y: 0 },
+      'branch:sample_br': { x: 120, y: 120 },
+      end: { x: 120, y: 240 },
+    },
+  }
 }
 
 /** 可达集含 kind:node → 出站须 conversationId 以 dispatch runNode */

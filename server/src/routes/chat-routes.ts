@@ -2398,42 +2398,49 @@ export function registerChatRoutes(app: FastifyInstance): void {
               streamUpstream: true,
               onProgress: (ev) => {
                 if (generationId) touchChatGeneration(generationId)
-                if (ev.type === 'prose_committed') {
-                  proseCommitted = true
-                  suppressContent = true
-                }
-                if (ev.type === 'tool_result' && ev.tool.ok !== false) {
-                  const n = ev.tool.name?.trim()
-                  if (n && requiredSearchToolNames.includes(n)) {
-                    calledSearch.add(n)
-                  }
-                }
-                if (ev.type === 'step_start') {
-                  // 已提交后永久 suppress 主泡正文（含 write 步 meta / 空行）
-                  if (proseCommitted) {
-                    suppressContent = true
-                  } else {
-                    suppressContent = false
-                    reasoningAcc.contentChars = 0
-                  }
-                }
-                if (ev.type === 'tool_calls') {
-                  suppressContent = true
-                  const action = decideToolCallsProseAction({
-                    proseCommitted,
-                    contentChars: reasoningAcc.contentChars,
-                    toolNames: ev.tools.map((t) => t.name),
-                    writeToolNames,
-                    preProseReadsDone: preProseReadsDone(),
-                  })
-                  if (action === 'commit') {
+                const armId =
+                  'armId' in ev && typeof (ev as { armId?: unknown }).armId === 'string'
+                    ? (ev as { armId: string }).armId.trim()
+                    : ''
+                // fork 臂进度只进审计思维链，不得改主泡 suppress / prose 锁
+                if (!armId) {
+                  if (ev.type === 'prose_committed') {
                     proseCommitted = true
                     suppressContent = true
-                  } else if (action === 'clear') clearLeakedAssistantContent()
-                }
-                if (ev.type === 'final' && reasoningAcc.contentChars > 0) {
-                  proseCommitted = true
-                  suppressContent = true
+                  }
+                  if (ev.type === 'tool_result' && ev.tool.ok !== false) {
+                    const n = ev.tool.name?.trim()
+                    if (n && requiredSearchToolNames.includes(n)) {
+                      calledSearch.add(n)
+                    }
+                  }
+                  if (ev.type === 'step_start') {
+                    // 已提交后永久 suppress 主泡正文（含 write 步 meta / 空行）
+                    if (proseCommitted) {
+                      suppressContent = true
+                    } else {
+                      suppressContent = false
+                      reasoningAcc.contentChars = 0
+                    }
+                  }
+                  if (ev.type === 'tool_calls') {
+                    suppressContent = true
+                    const action = decideToolCallsProseAction({
+                      proseCommitted,
+                      contentChars: reasoningAcc.contentChars,
+                      toolNames: ev.tools.map((t) => t.name),
+                      writeToolNames,
+                      preProseReadsDone: preProseReadsDone(),
+                    })
+                    if (action === 'commit') {
+                      proseCommitted = true
+                      suppressContent = true
+                    } else if (action === 'clear') clearLeakedAssistantContent()
+                  }
+                  if (ev.type === 'final' && reasoningAcc.contentChars > 0) {
+                    proseCommitted = true
+                    suppressContent = true
+                  }
                 }
                 emitAgentProgressAsReasoning(out, ev, reasoningAcc)
               },

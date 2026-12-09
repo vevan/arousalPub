@@ -15,10 +15,15 @@ export class ToolCallAccumulator {
     for (const item of raw) {
       if (!item || typeof item !== 'object') continue
       const o = item as Record<string, unknown>
-      const index =
-        typeof o.index === 'number' && Number.isFinite(o.index)
-          ? Math.floor(o.index)
-          : 0
+      // 缺合法 index 的 delta 丢弃，避免多调用并进槽 0 串参（接受数字或数字字符串）
+      let index: number | null = null
+      if (typeof o.index === 'number' && Number.isFinite(o.index)) {
+        index = Math.floor(o.index)
+      } else if (typeof o.index === 'string' && o.index.trim()) {
+        const n = Number(o.index.trim())
+        if (Number.isFinite(n)) index = Math.floor(n)
+      }
+      if (index === null || index < 0) continue
       let slot = this.slots.get(index)
       if (!slot) {
         slot = { id: '', name: '', arguments: '' }

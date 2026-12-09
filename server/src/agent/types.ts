@@ -67,6 +67,8 @@ export interface AgentLoopStepTrace {
   contentChars: number
   /** 本步工具调用明细（含参数/结果摘要，供思维链与审计） */
   tools?: AgentLoopToolTrace[]
+  /** 本步因上限被丢弃的 tool_calls 数量 */
+  droppedToolCalls?: number
   /** 并行子 agent 臂 opaque id（DOC/53 G6）；缺省 = 主 loop */
   armId?: string
 }

@@ -318,6 +318,7 @@ function walkForkArmLocal(
   startId: string,
   byId: Map<string, AgentPipelineStepConfig>,
   outs: Map<string, AgentFlowEdgeConfig[]>,
+  phaseOf?: (toolName: string) => 'read' | 'write' | undefined,
 ): { joinId: string; armNodeIds: Set<string> } | { error: string } {
   const entry = byId.get(startId)
   if (!entry) return { error: 'errEdgeEndpoint' }
@@ -352,7 +353,7 @@ function walkForkArmLocal(
       if (forkOuts.length < 2) return { error: 'errForkTooFewOuts' }
       let innerJoin: string | null = null
       for (const e of forkOuts) {
-        const inner = walkForkArmLocal(e.target, byId, outs)
+        const inner = walkForkArmLocal(e.target, byId, outs, phaseOf)
         if ('error' in inner) return inner
         if (innerJoin === null) innerJoin = inner.joinId
         else if (innerJoin !== inner.joinId) {
@@ -397,6 +398,9 @@ function walkForkArmLocal(
     if (s.kind !== 'tool' && s.kind !== 'node') {
       return { error: 'errForkArmInvalid' }
     }
+    if (s.kind === 'tool' && phaseOf?.(s.toolName) === 'write') {
+      return { error: 'errForkArmWriteForbidden' }
+    }
     armNodeIds.add(id)
     const next = outs.get(id) ?? []
     if (next.length !== 1) return { error: 'errForkArmInvalid' }
@@ -416,6 +420,7 @@ function walkForkArmLocal(
 export function validateMainPathLocal(
   steps: AgentPipelineStepConfig[],
   edges: AgentFlowEdgeConfig[],
+  phaseOf?: (toolName: string) => 'read' | 'write' | undefined,
 ): { error: string } | { pathIds: string[] } {
   if (steps.length === 0) return { pathIds: [] }
   const startN = steps.filter((s) => s.kind === 'start').length
@@ -499,7 +504,7 @@ export function validateMainPathLocal(
     let sharedJoin: string | null = null
     const armNodes = new Set<string>()
     for (const edge of outEdges) {
-      const arm = walkForkArmLocal(edge.target, byId, outs)
+      const arm = walkForkArmLocal(edge.target, byId, outs, phaseOf)
       if ('error' in arm) return { error: arm.error }
       if (sharedJoin === null) sharedJoin = arm.joinId
       else if (sharedJoin !== arm.joinId) return { error: 'errForkArmsJoinMismatch' }

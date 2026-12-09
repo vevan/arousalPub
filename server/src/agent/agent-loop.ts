@@ -316,6 +316,7 @@ export async function runAgentLoop(
 
     const rawCalls = turn.toolCalls
     const truncatedCalls = rawCalls.slice(0, maxCallsPerStep)
+    const droppedToolCalls = Math.max(0, rawCalls.length - truncatedCalls.length)
     const wantsTools =
       turn.finishReason === 'tool_calls' || truncatedCalls.length > 0
 
@@ -329,6 +330,7 @@ export async function runAgentLoop(
       toolNames: stepTools.map((t) => t.name),
       contentChars: turn.content.length,
       ...(stepTools.length > 0 ? { tools: stepTools } : {}),
+      ...(droppedToolCalls > 0 ? { droppedToolCalls } : {}),
     }
     steps.push(stepTrace)
 
@@ -580,6 +582,13 @@ export async function runAgentLoop(
         content: wrapUntrustedToolContent(executed.content),
       })
       if (opts.settlePending) await opts.settlePending()
+    }
+
+    if (droppedToolCalls > 0) {
+      messages.push({
+        role: 'user',
+        content: `[host] Dropped ${droppedToolCalls} tool call(s) this step (max ${maxCallsPerStep}). Do not assume they ran.`,
+      })
     }
 
     // 仅当本步 write 工具真正成功时锁定正文（拒绝/失败的 write 名不锁）

@@ -664,6 +664,37 @@ describe('agent graph runtime G6 fork/join', () => {
     )
   })
 
+  it('rejects write tools inside fork arms', () => {
+    assert.throws(
+      () =>
+        validateAgentGraph(
+          [
+            { kind: 'start' },
+            { kind: 'fork', id: 'f' },
+            { kind: 'tool', toolName: 'lore_search' },
+            { kind: 'tool', toolName: 'trace_patch' },
+            { kind: 'join', id: 'j' },
+            { kind: 'prose' },
+            { kind: 'end' },
+          ],
+          [
+            { id: 'a', source: 'start', target: 'fork:f' },
+            { id: 'b', source: 'fork:f', target: 'tool:lore_search' },
+            { id: 'c', source: 'fork:f', target: 'tool:trace_patch' },
+            { id: 'd', source: 'tool:lore_search', target: 'join:j' },
+            { id: 'e', source: 'tool:trace_patch', target: 'join:j' },
+            { id: 'f', source: 'join:j', target: 'prose' },
+            { id: 'g', source: 'prose', target: 'end' },
+          ],
+          new Map([
+            ['lore_search', 'read'],
+            ['trace_patch', 'write'],
+          ]),
+        ),
+      /fork_arm_write_forbidden/,
+    )
+  })
+
   it('settles fork with parallel sub-agent loops then prose', async () => {
     const armToolCalls = new Map<string, number>()
     let rt!: ReturnType<typeof createAgentGraphRuntime>

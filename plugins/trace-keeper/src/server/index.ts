@@ -16,7 +16,7 @@ import { regenerateSeparateState } from './separate-regenerate.js'
 import { patchTraceKeeperState } from './patch-state.js'
 import { segmentIndexForAction } from '../host-segment-snapshot.js'
 import { isTraceToolMode } from './agent-mode.js'
-import { LIVE_STATE_FILE } from './live-state.js'
+import { LIVE_STATE_FILE, withLiveStateLock } from './live-state.js'
 import {
   liveStateTurnPluginEntries,
   runNode as runTraceNode,
@@ -29,6 +29,7 @@ import {
 
 export {
   LIVE_STATE_FILE,
+  withLiveStateLock,
   runTraceExistsNode,
   runTraceInitTool,
   runTracePatchTool,

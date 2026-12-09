@@ -47,9 +47,16 @@ export async function raceWithToolTimeout<T>(
     timedOut = true
     ac.abort()
   }, timeoutMs)
+  // 超时胜出后 work() 仍可能继续；收成 settled 结果避免 unhandledRejection，且不把迟到结果当成功
+  const workPromise = Promise.resolve()
+    .then(() => work(ac.signal))
+    .then(
+      (value) => ({ ok: true as const, value }),
+      (err: unknown) => ({ ok: false as const, err }),
+    )
   try {
-    const result = await Promise.race([
-      work(ac.signal),
+    const raced = await Promise.race([
+      workPromise,
       new Promise<never>((_, reject) => {
         ac.signal.addEventListener('abort', () => {
           const code = parent?.aborted ? 'cancelled' : timedOut ? 'tool_timeout' : 'cancelled'
@@ -59,7 +66,8 @@ export async function raceWithToolTimeout<T>(
         })
       }),
     ])
-    return result
+    if (!raced.ok) throw raced.err
+    return raced.value
   } finally {
     clearTimeout(timer)
     parent?.removeEventListener('abort', onParent)

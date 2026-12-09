@@ -16,6 +16,46 @@ describe('parseSseDataLine tool_calls', () => {
   })
 })
 
+describe('ToolCallAccumulator missing index', () => {
+  it('drops deltas without a finite index', async () => {
+    const { ToolCallAccumulator } = await import(
+      '../src/agent/tool-call-accumulator.js'
+    )
+    const acc = new ToolCallAccumulator()
+    acc.applyDeltaToolCalls([
+      {
+        id: 'c0',
+        function: { name: 'a', arguments: '{}' },
+      },
+      {
+        index: 0,
+        id: 'c1',
+        function: { name: 'fixture_echo', arguments: '{"x":1}' },
+      },
+    ])
+    const calls = acc.toToolCalls()
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0]?.function.name, 'fixture_echo')
+  })
+
+  it('accepts numeric string indexes', async () => {
+    const { ToolCallAccumulator } = await import(
+      '../src/agent/tool-call-accumulator.js'
+    )
+    const acc = new ToolCallAccumulator()
+    acc.applyDeltaToolCalls([
+      {
+        index: '1',
+        id: 'c2',
+        function: { name: 'fixture_echo', arguments: '{}' },
+      },
+    ])
+    const calls = acc.toToolCalls()
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0]?.id, 'c2')
+  })
+})
+
 describe('accumulateAssistantTurnFromSse', () => {
   it('builds tool_calls from chunked SSE', async () => {
     const lines = [

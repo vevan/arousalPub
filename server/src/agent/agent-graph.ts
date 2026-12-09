@@ -98,12 +98,13 @@ export type ForkArmWalkOk = {
 /**
  * fork 臂：从入口收集子图直至外层 join。
  * 允许 tool|node|branch|fork|join（嵌套 fork 须先汇到内层 join，再继续走向外层 join）。
- * 所有路径的对外出口必须是同一 join；禁止 start/end/prose/composite。
+ * 所有路径的对外出口必须是同一 join；禁止 start/end/prose/composite；禁止 phase=write 工具。
  */
 export function walkForkArmToJoin(
   startId: string,
   byId: Map<string, AgentPipelineStepConfig>,
   outs: Map<string, AgentFlowEdgeConfig[]>,
+  phaseByTool?: ReadonlyMap<string, 'read' | 'write'>,
 ): ForkArmWalkOk | { ok: false; code: string } {
   const entry = byId.get(startId)
   if (!entry) return { ok: false, code: 'edge_endpoint_missing' }
@@ -154,7 +155,7 @@ export function walkForkArmToJoin(
       let innerJoin: string | null = null
       for (const e of forkOuts) {
         addEdge(e)
-        const inner = walkForkArmToJoin(e.target, byId, outs)
+        const inner = walkForkArmToJoin(e.target, byId, outs, phaseByTool)
         if (!inner.ok) return inner
         if (innerJoin === null) innerJoin = inner.joinId
         else if (innerJoin !== inner.joinId) {
@@ -203,6 +204,10 @@ export function walkForkArmToJoin(
 
     if (s.kind !== 'tool' && s.kind !== 'node') {
       return { ok: false, code: 'fork_arm_invalid' }
+    }
+    // 有相位表且标明 write → 拒绝；无表时不放行「看起来像 write」——交给运行时 toolMeta 再拦
+    if (s.kind === 'tool' && phaseByTool?.get(s.toolName) === 'write') {
+      return { ok: false, code: 'fork_arm_write_forbidden' }
     }
     addStep(s)
     const next = outs.get(id) ?? []
@@ -444,7 +449,7 @@ export function validateAgentGraph(
     let sharedJoinId: string | null = null
     const armNodes = new Set<string>()
     for (const edge of outEdges) {
-      const arm = walkForkArmToJoin(edge.target, byId, outs)
+      const arm = walkForkArmToJoin(edge.target, byId, outs, phaseByTool)
       if (!arm.ok) {
         throw new AgentSettingsValidationError(arm.code)
       }

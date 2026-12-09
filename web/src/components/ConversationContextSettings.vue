@@ -72,6 +72,7 @@ const {
   agentGraphOverridden,
   savingAgentGraph,
   agentGraphDialogOpen,
+  agentGraphSaveError,
   sessionAgentGraph,
   onAgentGraphCustomize,
   onAgentGraphRestoreGlobal,
@@ -297,6 +298,8 @@ watch(
               v-model:open="agentGraphDialogOpen"
               :graph="sessionAgentGraph"
               :saving="savingAgentGraph"
+              :save-error="agentGraphSaveError"
+              @update:save-error="agentGraphSaveError = $event"
               @save="onAgentGraphSave"
             />
 

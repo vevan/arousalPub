@@ -51,6 +51,39 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 }
 
+/** 同 conversation 的 live-state 读改写串行，避免并行臂丢写 */
+const liveStateLocks = new Map<string, Promise<unknown>>()
+
+export async function withLiveStateLock<T>(
+  conversationId: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const key = conversationId.trim() || '_'
+  const prev = liveStateLocks.get(key) ?? Promise.resolve()
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const chained = prev.then(() => gate)
+  const tracked = chained.then(
+    () => undefined,
+    () => undefined,
+  )
+  liveStateLocks.set(key, tracked)
+  await prev
+  try {
+    return await fn()
+  } finally {
+    release()
+    // 无后继等待时清掉 map，避免无限增长
+    queueMicrotask(() => {
+      if (liveStateLocks.get(key) === tracked) {
+        liveStateLocks.delete(key)
+      }
+    })
+  }
+}
+
 export function parseLiveStateDoc(raw: string | null): TraceLiveStateDoc | null {
   if (!raw?.trim()) return null
   try {

@@ -62,4 +62,25 @@ describe('applyTracePatchOps', () => {
     if (r.ok) return
     assert.equal(r.opIndex, 1)
   })
+
+  it('rejects __proto__ / prototype / constructor pointers', () => {
+    for (const path of [
+      '/__proto__/pwned',
+      '/scene/__proto__/x',
+      '/constructor/prototype/y',
+      '/prototype/z',
+    ]) {
+      const r = applyTracePatchOps(base, [
+        { op: 'add', path, value: 1 },
+      ])
+      assert.equal(r.ok, false, path)
+      if (r.ok) return
+      assert.equal(r.code, 'invalid_path', path)
+    }
+    assert.equal(
+      ({} as { pwned?: number }).pwned,
+      undefined,
+      'Object.prototype must stay clean',
+    )
+  })
 })

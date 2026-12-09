@@ -286,14 +286,6 @@ function getPlacementPosition(): { x: number; y: number } {
   }
 }
 
-function sortNodesVertical(list: AgentFlowNode[]): AgentFlowNode[] {
-  return [...list].sort((a, b) => {
-    const dy = a.position.y - b.position.y
-    if (Math.abs(dy) > 8) return dy
-    return a.position.x - b.position.x
-  })
-}
-
 function clearEdges() {
   if (!interactive.value) return
   flowEdges.value = []
@@ -301,14 +293,29 @@ function clearEdges() {
   emitGraphFromFlow()
 }
 
+/** 按 steps 声明顺序串联（非纵坐标） */
 function chainByVerticalOrder() {
   if (!interactive.value) return
-  flowEdges.value = buildChainEdges(
-    sortNodesVertical(nodes.value).map((n) => n.id),
-  )
+  const existing = new Set(nodes.value.map((n) => n.id))
+  const ordered = props.steps
+    .map((s) => stepNodeId(s))
+    .filter((id) => existing.has(id))
+  flowEdges.value = buildChainEdges(ordered)
   selectedEdgeCount.value = 0
   emitGraphFromFlow()
 }
+
+/** 键盘删除节点时 v-model 会改 nodes，但默认不 emit；补上报 */
+watch(
+  () => nodes.value.map((n) => n.id).join('\0'),
+  (next, prev) => {
+    if (!interactive.value || syncingFromProps.value) return
+    if (prev === undefined || next === prev) return
+    const propIds = props.steps.map((s) => stepNodeId(s)).join('\0')
+    // 仅当 flow 节点集相对 props 有删减/增补时提交（避免拖拽无关抖动）
+    if (next !== propIds) emitGraphFromFlow()
+  },
+)
 
 function deleteSelectedEdges() {
   if (!interactive.value) return

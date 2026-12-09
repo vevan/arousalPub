@@ -16,6 +16,7 @@ import {
   readLiveState,
   resolveBaselineState,
   resolveEpoch,
+  withLiveStateLock,
   writeLiveState,
 } from './live-state.js'
 
@@ -124,6 +125,7 @@ async function assertToolMode(
 type StagingOpts = {
   agentRunId?: string
   baselineTurnOrdinalExclusive?: number
+  signal?: AbortSignal
 }
 
 async function prepareStaging(
@@ -146,52 +148,54 @@ export async function runTraceReadTool(
 ): Promise<RunToolResult> {
   const gated = await assertToolMode(api, conversationId)
   if (gated) return gated
-  await prepareStaging(api, conversationId, staging)
+  return withLiveStateLock(conversationId, async () => {
+    await prepareStaging(api, conversationId, staging)
 
-  const args = parseArgs(argsJson)
-  const limit = await resolveReadTurnLimit(api, conversationId, args)
-  const epoch = await resolveEpoch(api, conversationId)
-  const turns = await api.readConversationTurnsTail(conversationId, limit)
-  const maxEx = staging.baselineTurnOrdinalExclusive
-  const snapshots: {
-    turnOrdinal: number
-    state: Record<string, unknown>
-  }[] = []
+    const args = parseArgs(argsJson)
+    const limit = await resolveReadTurnLimit(api, conversationId, args)
+    const epoch = await resolveEpoch(api, conversationId)
+    const turns = await api.readConversationTurnsTail(conversationId, limit)
+    const maxEx = staging.baselineTurnOrdinalExclusive
+    const snapshots: {
+      turnOrdinal: number
+      state: Record<string, unknown>
+    }[] = []
 
-  for (const turn of turns) {
-    if (
-      typeof maxEx === 'number' &&
-      Number.isFinite(maxEx) &&
-      turn.turnOrdinal >= maxEx
-    ) {
-      continue
+    for (const turn of turns) {
+      if (
+        typeof maxEx === 'number' &&
+        Number.isFinite(maxEx) &&
+        turn.turnOrdinal >= maxEx
+      ) {
+        continue
+      }
+      const segIdx = Math.min(
+        Math.max(0, turn.activeSegmentIndex || 0),
+        Math.max(0, turn.segments.length - 1),
+      )
+      const seg = turn.segments[segIdx]
+      const payload = findTracePayloadInTurnPlugins(turn.plugins, epoch, {
+        activeReceiveIndex: seg?.activeReceiveIndex,
+        receives: seg?.receives,
+      })
+      if (payload?.state) {
+        snapshots.push({ turnOrdinal: turn.turnOrdinal, state: payload.state })
+      }
     }
-    const segIdx = Math.min(
-      Math.max(0, turn.activeSegmentIndex || 0),
-      Math.max(0, turn.segments.length - 1),
-    )
-    const seg = turn.segments[segIdx]
-    const payload = findTracePayloadInTurnPlugins(turn.plugins, epoch, {
-      activeReceiveIndex: seg?.activeReceiveIndex,
-      receives: seg?.receives,
+
+    const live = await readLiveState(api, conversationId)
+    const liveOut =
+      live && live.epoch === epoch
+        ? { epoch: live.epoch, state: live.state, updatedAt: live.updatedAt }
+        : null
+
+    return okJson({
+      ok: true,
+      epoch,
+      turns: limit,
+      snapshots,
+      live: liveOut,
     })
-    if (payload?.state) {
-      snapshots.push({ turnOrdinal: turn.turnOrdinal, state: payload.state })
-    }
-  }
-
-  const live = await readLiveState(api, conversationId)
-  const liveOut =
-    live && live.epoch === epoch
-      ? { epoch: live.epoch, state: live.state, updatedAt: live.updatedAt }
-      : null
-
-  return okJson({
-    ok: true,
-    epoch,
-    turns: limit,
-    snapshots,
-    live: liveOut,
   })
 }
 
@@ -210,34 +214,36 @@ export async function runTraceExistsNode(
 ): Promise<RunNodeResult> {
   const gated = await assertToolMode(api, conversationId)
   if (gated) return gated
-  await prepareStaging(api, conversationId, staging)
+  return withLiveStateLock(conversationId, async () => {
+    await prepareStaging(api, conversationId, staging)
 
-  const baseline = await resolveBaselineState(api, conversationId, {
-    maxTurnOrdinalExclusive: staging.baselineTurnOrdinalExclusive,
-  })
-  if (baseline.state) {
+    const baseline = await resolveBaselineState(api, conversationId, {
+      maxTurnOrdinalExclusive: staging.baselineTurnOrdinalExclusive,
+    })
+    if (baseline.state) {
+      return {
+        ok: true as const,
+        outputs: {
+          ok: true,
+          exists: true,
+          source: baseline.source,
+          epoch: baseline.epoch,
+          ...(baseline.turnOrdinal != null
+            ? { turnOrdinal: baseline.turnOrdinal }
+            : {}),
+        },
+      }
+    }
     return {
-      ok: true,
+      ok: true as const,
       outputs: {
-        ok: true,
-        exists: true,
-        source: baseline.source,
+        ok: false,
+        exists: false,
+        source: 'none',
         epoch: baseline.epoch,
-        ...(baseline.turnOrdinal != null
-          ? { turnOrdinal: baseline.turnOrdinal }
-          : {}),
       },
     }
-  }
-  return {
-    ok: true,
-    outputs: {
-      ok: false,
-      exists: false,
-      source: 'none',
-      epoch: baseline.epoch,
-    },
-  }
+  })
 }
 
 export async function runTraceInitTool(
@@ -248,52 +254,67 @@ export async function runTraceInitTool(
 ): Promise<RunToolResult> {
   const gated = await assertToolMode(api, conversationId)
   if (gated) return gated
-  await prepareStaging(api, conversationId, staging)
+  return withLiveStateLock(conversationId, async () => {
+    await prepareStaging(api, conversationId, staging)
 
-  const epoch = await resolveEpoch(api, conversationId)
-  const live = await readLiveState(api, conversationId)
-  if (live && live.epoch === epoch) {
-    return {
-      ok: false,
-      code: 'already_initialized',
-      // 与 trace_patch 互斥：已有数据时只应 patch，勿 init
-      detail:
-        'trace data already exists (live); use trace_patch instead of trace_init',
+    const epoch = await resolveEpoch(api, conversationId)
+    const live = await readLiveState(api, conversationId)
+    if (live && live.epoch === epoch) {
+      return {
+        ok: false as const,
+        code: 'already_initialized',
+        // 与 trace_patch 互斥：已有数据时只应 patch，勿 init
+        detail:
+          'trace data already exists (live); use trace_patch instead of trace_init',
+      }
     }
-  }
-  const hasSnap = await conversationHasTraceSnapshot(api, conversationId, epoch, {
-    maxTurnOrdinalExclusive: staging.baselineTurnOrdinalExclusive,
-  })
-  if (hasSnap) {
-    return {
-      ok: false,
-      code: 'already_initialized',
-      detail:
-        'trace data already exists (turn snapshot); use trace_patch instead of trace_init',
+    const hasSnap = await conversationHasTraceSnapshot(
+      api,
+      conversationId,
+      epoch,
+      {
+        maxTurnOrdinalExclusive: staging.baselineTurnOrdinalExclusive,
+      },
+    )
+    if (hasSnap) {
+      return {
+        ok: false as const,
+        code: 'already_initialized',
+        detail:
+          'trace data already exists (turn snapshot); use trace_patch instead of trace_init',
+      }
     }
-  }
 
-  const [userSettings, convSettings] = await Promise.all([
-    api.getUserPluginSettings(PLUGIN_ID),
-    api.getConversationPluginSettings(conversationId, PLUGIN_ID),
-  ])
-  const bundle = resolveTraceBundle({
-    userSettings,
-    convSettings,
-    embeddedBundle: DEFAULT_TRACE_BUNDLE,
-  })
-  const state = { ...bundle.sampleState }
-  const runId = staging.agentRunId?.trim()
-  const doc = await writeLiveState(api, conversationId, {
-    epoch,
-    state,
-    ...(runId ? { agentRunId: runId } : {}),
-  })
-  return okJson({
-    ok: true,
-    initialized: true,
-    epoch: doc.epoch,
-    state: doc.state,
+    const [userSettings, convSettings] = await Promise.all([
+      api.getUserPluginSettings(PLUGIN_ID),
+      api.getConversationPluginSettings(conversationId, PLUGIN_ID),
+    ])
+    const bundle = resolveTraceBundle({
+      userSettings,
+      convSettings,
+      embeddedBundle: DEFAULT_TRACE_BUNDLE,
+    })
+    if (staging.signal?.aborted) {
+      return { ok: false as const, code: 'cancelled' }
+    }
+
+    if (staging.signal?.aborted) {
+      return { ok: false as const, code: 'cancelled' }
+    }
+
+    const state = { ...bundle.sampleState }
+    const runId = staging.agentRunId?.trim()
+    const doc = await writeLiveState(api, conversationId, {
+      epoch,
+      state,
+      ...(runId ? { agentRunId: runId } : {}),
+    })
+    return okJson({
+      ok: true,
+      initialized: true,
+      epoch: doc.epoch,
+      state: doc.state,
+    })
   })
 }
 
@@ -305,44 +326,51 @@ export async function runTracePatchTool(
 ): Promise<RunToolResult> {
   const gated = await assertToolMode(api, conversationId)
   if (gated) return gated
-  await prepareStaging(api, conversationId, staging)
+  return withLiveStateLock(conversationId, async () => {
+    await prepareStaging(api, conversationId, staging)
 
-  const args = parseArgs(argsJson)
-  const baseline = await resolveBaselineState(api, conversationId, {
-    maxTurnOrdinalExclusive: staging.baselineTurnOrdinalExclusive,
-  })
-  if (!baseline.state) {
-    return {
-      ok: false,
-      code: 'not_initialized',
-      detail: 'Call trace_init first, or ensure a prior turn snapshot exists',
+    const args = parseArgs(argsJson)
+    const baseline = await resolveBaselineState(api, conversationId, {
+      maxTurnOrdinalExclusive: staging.baselineTurnOrdinalExclusive,
+    })
+    if (!baseline.state) {
+      return {
+        ok: false as const,
+        code: 'not_initialized',
+        detail: 'Call trace_init first, or ensure a prior turn snapshot exists',
+      }
     }
-  }
 
-  const patched = applyTracePatchOps(baseline.state, args.ops)
-  if (!patched.ok) {
-    return {
-      ok: false,
-      code: patched.code,
-      detail:
-        patched.opIndex !== undefined
-          ? `opIndex=${patched.opIndex}${patched.detail ? ` ${patched.detail}` : ''}`
-          : patched.detail,
+    const patched = applyTracePatchOps(baseline.state, args.ops)
+    if (!patched.ok) {
+      return {
+        ok: false as const,
+        code: patched.code,
+        detail:
+          patched.opIndex !== undefined
+            ? `opIndex=${patched.opIndex}${patched.detail ? ` ${patched.detail}` : ''}`
+            : patched.detail,
+      }
     }
-  }
 
-  const runId = staging.agentRunId?.trim()
-  const doc = await writeLiveState(api, conversationId, {
-    epoch: baseline.epoch,
-    state: patched.state,
-    ...(runId ? { agentRunId: runId } : {}),
-  })
-  return okJson({
-    ok: true,
-    applied: patched.applied,
-    baselineSource: baseline.source,
-    epoch: doc.epoch,
-    state: doc.state,
+    // 超时/取消后勿再落盘
+    if (staging.signal?.aborted) {
+      return { ok: false as const, code: 'cancelled' }
+    }
+
+    const runId = staging.agentRunId?.trim()
+    const doc = await writeLiveState(api, conversationId, {
+      epoch: baseline.epoch,
+      state: patched.state,
+      ...(runId ? { agentRunId: runId } : {}),
+    })
+    return okJson({
+      ok: true,
+      applied: patched.applied,
+      baselineSource: baseline.source,
+      epoch: doc.epoch,
+      state: doc.state,
+    })
   })
 }
 
@@ -364,6 +392,7 @@ export async function runTool(
     ...(typeof body.baselineTurnOrdinalExclusive === 'number'
       ? { baselineTurnOrdinalExclusive: body.baselineTurnOrdinalExclusive }
       : {}),
+    ...(body.signal ? { signal: body.signal } : {}),
   }
 
   if (name === 'trace_read') {
@@ -402,6 +431,7 @@ export async function runNode(
     ...(typeof body.baselineTurnOrdinalExclusive === 'number'
       ? { baselineTurnOrdinalExclusive: body.baselineTurnOrdinalExclusive }
       : {}),
+    ...(body.signal ? { signal: body.signal } : {}),
   }
   if (type === 'trace-keeper.exists') {
     return runTraceExistsNode(api, conversationId, staging)

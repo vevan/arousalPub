@@ -557,6 +557,22 @@ export async function runChatAgentLoop(
       generationAbort: params.generationAbort,
     })
 
+  /**
+   * fork 臂 complete：永不推主泡 delta。
+   * - 仅注入 complete、无 onUpstreamDelta → 测试假上游，臂可共用
+   * - 否则一律自建无 onDelta 的上游（即使同时传了 complete，也避免臂串泡）
+   */
+  const armSilentComplete =
+    params.complete && !params.onUpstreamDelta
+      ? params.complete
+      : createChatAgentUpstreamComplete({
+          url: params.url,
+          apiKey: params.apiKey,
+          basePayload: params.basePayload,
+          stream: params.streamUpstream === true,
+          generationAbort: params.generationAbort,
+        })
+
   const baseMessages = chatMessagesToAgentMessages(params.messages)
   const seeded = useGraphRuntime
     ? prependAgentToolsSystemPadFromGraph(
@@ -567,11 +583,27 @@ export async function runChatAgentLoop(
       )
     : prependAgentToolsSystemPadFromPolicy(baseMessages, policy, toolNames)
 
-  forkLive.complete = upstreamComplete
+  // 相位以本轮 toolMeta 为准（目录空时 phaseByTool 可能为空）
+  const writeToolNames = new Set<string>([
+    ...[...phaseByTool.entries()]
+      .filter(([, p]) => p === 'write')
+      .map(([n]) => n),
+    ...toolMeta.filter((t) => t.phase === 'write').map((t) => t.name),
+  ])
+
+  forkLive.complete = armSilentComplete
   forkLive.getMessages = () => seeded
   forkLive.signal = params.signal
   forkLive.executeTool = conversationId
     ? async (name, argsJson, signal) => {
+        // 臂内运行时再禁 write（校验应已挡；坏图/旧盘兜底）
+        if (writeToolNames.has(name)) {
+          return {
+            ok: false as const,
+            code: 'fork_arm_write_forbidden',
+            detail: name,
+          }
+        }
         params.onActivity?.()
         return dispatchAgentToolCall({
           name,

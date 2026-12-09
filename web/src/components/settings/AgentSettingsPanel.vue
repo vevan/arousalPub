@@ -38,10 +38,18 @@ const {
   tools,
   nodes: catalogNodes,
   usingDefaultPipeline,
+  graphInvalid,
+  graphInvalidDetail,
   effectiveSteps,
   effectiveEdges,
   effectivePositions,
 } = storeToRefs(store)
+
+let localIdSeq = 0
+function nextLocalId(prefix: string): string {
+  localIdSeq += 1
+  return `${prefix}_${Date.now().toString(36)}_${localIdSeq.toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+}
 
 const nodeFilter = ref('')
 const paletteOpen = ref(['system', 'control', 'plugin'])
@@ -193,7 +201,9 @@ function syncLocalFromStore() {
   localTemplates.value = cloneTemplates(storedTemplates)
   // 禁止无边时按 steps 数组静默串链；边由服务端种子或用户手连
   stepsDirty.value = false
-  errorText.value = ''
+  if (!graphInvalid.value) {
+    errorText.value = ''
+  }
 }
 
 function openGraphEditor() {
@@ -288,6 +298,14 @@ function confirmImportGraph() {
   pendingImport.value = null
   if (!parsed) return
   discardTransientEditors()
+  const snapshot = {
+    steps: cloneSteps(localSteps.value),
+    edges: JSON.parse(JSON.stringify(localEdges.value)) as AgentFlowEdgeConfig[],
+    positions: JSON.parse(
+      JSON.stringify(localPositions.value),
+    ) as AgentFlowPositions,
+    templates: cloneTemplates(localTemplates.value),
+  }
   const steps = cloneSteps(parsed.root.nodes)
   const edges = JSON.parse(
     JSON.stringify(parsed.root.edges ?? []),
@@ -301,7 +319,15 @@ function confirmImportGraph() {
   localPositions.value = positions
   localTemplates.value = templates
   stepsDirty.value = true
-  void persistGraph({ steps, edges, positions, templates })
+  void persistGraph({ steps, edges, positions, templates }).then((ok) => {
+    if (!ok) {
+      localSteps.value = snapshot.steps
+      localEdges.value = snapshot.edges
+      localPositions.value = snapshot.positions
+      localTemplates.value = snapshot.templates
+      stepsDirty.value = false
+    }
+  })
 }
 
 watch([effectiveSteps, settings, graph], () => {
@@ -395,9 +421,7 @@ function labelOf(step: AgentPipelineStepConfig): string {
   if (step.kind === 'prose') return t('settings.agent.proseNode')
   if (step.kind === 'branch') {
     const custom = step.title?.trim()
-    if (custom && custom !== 'Condition (If / Else)' && custom !== '条件 (If / Else)') {
-      return custom
-    }
+    if (custom) return custom
     return t('settings.agent.branchNode')
   }
   if (step.kind === 'fork') {
@@ -429,12 +453,8 @@ function labelOf(step: AgentPipelineStepConfig): string {
     )
     const ui = entry ? resolveNodeUiTitle(entry) : step.type
     const custom = step.title?.trim()
-    if (
-      custom &&
-      custom !== step.type &&
-      custom !== 'Trace exists' &&
-      custom !== entry?.title
-    ) {
+    // 仅当自定义标题不同于 type / 目录原始 title 时保留
+    if (custom && custom !== step.type && custom !== entry?.title) {
       return custom
     }
     return ui
@@ -534,7 +554,7 @@ function validateLocal(
       seenNodeIds.add(s.id)
     }
   }
-  const pathResult = validateMainPathLocal(steps, edges)
+  const pathResult = validateMainPathLocal(steps, edges, phaseOf)
   if ('error' in pathResult) return t(`settings.agent.${pathResult.error}`)
   const onPath = new Set(pathResult.pathIds)
   const knownNodes = new Set(
@@ -628,7 +648,7 @@ function activateTool(tool: AgentToolCatalogEntry) {
 
 function addBranchNode() {
   ensureSkeleton()
-  const id = `br_${Date.now().toString(36)}`
+  const id = nextLocalId('br')
   const step: AgentPipelineStepConfig = {
     kind: 'branch',
     id,
@@ -648,7 +668,7 @@ function addBranchNode() {
 
 function addForkNode() {
   ensureSkeleton()
-  const id = `fk_${Date.now().toString(36)}`
+  const id = nextLocalId('fk')
   const step: AgentPipelineStepConfig = { kind: 'fork', id }
   const next = [...localSteps.value, step]
   const positions = placeStep(step)
@@ -664,7 +684,7 @@ function addForkNode() {
 
 function addJoinNode() {
   ensureSkeleton()
-  const id = `jn_${Date.now().toString(36)}`
+  const id = nextLocalId('jn')
   const step: AgentPipelineStepConfig = { kind: 'join', id, wait: 'all' }
   const next = [...localSteps.value, step]
   const positions = placeStep(step)
@@ -680,7 +700,7 @@ function addJoinNode() {
 
 function addPluginNode(entry: AgentNodeCatalogEntry) {
   ensureSkeleton()
-  const id = `nd_${Date.now().toString(36)}`
+  const id = nextLocalId('nd')
   const step: AgentPipelineStepConfig = {
     kind: 'node',
     id,
@@ -700,7 +720,7 @@ function addPluginNode(entry: AgentNodeCatalogEntry) {
 }
 
 function addEmptyTemplate() {
-  const id = `tpl_${Date.now().toString(36)}`
+  const id = nextLocalId('tpl')
   const tpl = seedEmptyTemplate(id, t('settings.agent.newTemplateTitle'))
   const next = [...localTemplates.value, tpl]
   localTemplates.value = next
@@ -745,7 +765,7 @@ function addCompositeNode(templateId?: string) {
     return
   }
   ensureSkeleton()
-  const id = `cp_${Date.now().toString(36)}`
+  const id = nextLocalId('cp')
   const step: AgentPipelineStepConfig = {
     kind: 'composite',
     id,
@@ -770,6 +790,14 @@ function removeTemplate(templateId: string) {
   if (drillOpen.value && drillTemplateId.value === tid) {
     drillOpen.value = false
     drillTemplateId.value = null
+  }
+  const snapshot = {
+    steps: cloneSteps(localSteps.value),
+    edges: JSON.parse(JSON.stringify(localEdges.value)) as AgentFlowEdgeConfig[],
+    positions: JSON.parse(
+      JSON.stringify(localPositions.value),
+    ) as AgentFlowPositions,
+    templates: cloneTemplates(localTemplates.value),
   }
   const templates = localTemplates.value.filter((x) => x.id !== tid)
   const removedCompositeIds = new Set(
@@ -799,6 +827,13 @@ function removeTemplate(templateId: string) {
     edges,
     positions,
     templates,
+  }).then((ok) => {
+    if (!ok) {
+      localSteps.value = snapshot.steps
+      localEdges.value = snapshot.edges
+      localPositions.value = snapshot.positions
+      localTemplates.value = snapshot.templates
+    }
   })
 }
 
@@ -901,7 +936,7 @@ function drillActivateTool(tool: AgentToolCatalogEntry) {
 }
 
 function drillAddBranch() {
-  const id = `br_${Date.now().toString(36)}`
+  const id = nextLocalId('br')
   const step: AgentPipelineStepConfig = {
     kind: 'branch',
     id,
@@ -913,7 +948,7 @@ function drillAddBranch() {
 }
 
 function drillAddPluginNode(entry: AgentNodeCatalogEntry) {
-  const id = `nd_${Date.now().toString(36)}`
+  const id = nextLocalId('nd')
   const step: AgentPipelineStepConfig = {
     kind: 'node',
     id,
@@ -937,13 +972,9 @@ function drillRemoveStep(index: number) {
   delete positions[removedId]
   const pathResult = validateTemplateLocal(steps, edges)
   if ('error' in pathResult) {
-    drillSteps.value = steps
-    drillEdges.value = edges
-    drillPositions.value = positions
-    drillDirty.value = true
     drillError.value = t(`settings.agent.${pathResult.error}`)
-    return
   }
+  // 与主图一致：断路径也落盘，避免刷新丢编辑
   persistDrillGraph({ steps, edges, positions })
 }
 
@@ -1147,6 +1178,22 @@ function resetToDefaultPipeline() {
       @click:close="errorText = ''"
     >
       {{ errorText }}
+    </v-alert>
+
+    <v-alert
+      v-if="graphInvalid && !stepsDirty"
+      type="warning"
+      density="compact"
+      variant="tonal"
+      class="mb-3"
+    >
+      {{ $t('settings.agent.graphInvalidBanner') }}
+      <span
+        v-if="graphInvalidDetail"
+        class="text-caption d-block mt-1"
+      >
+        {{ graphInvalidDetail }}
+      </span>
     </v-alert>
 
     <v-alert

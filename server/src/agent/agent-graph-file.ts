@@ -590,7 +590,7 @@ export async function writeAgentGraphDocument(
   const dir = getUserDataDir(uid)
   await mkdir(dir, { recursive: true })
   const target = getAgentGraphPath(uid)
-  const tmp = `${target}.${process.pid}.${Date.now()}.tmp`
+  const tmp = `${target}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 10)}.tmp`
   await writeFile(tmp, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
   const { rename } = await import('node:fs/promises')
   await rename(tmp, target)

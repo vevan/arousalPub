@@ -13,6 +13,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useConversationApiStore } from '@/stores/conversation-api'
 import { apiFetch } from '@/utils/api-fetch'
+import { translateApiError } from '@/utils/api-error-message'
 import {
   normalizeAuthorsNote,
   normalizeDefaultAuthorsNoteTemplate,
@@ -737,6 +738,7 @@ const globalAgentModeOn = ref(false)
 const agentGraphOverridden = ref(false)
 const savingAgentGraph = ref(false)
 const agentGraphDialogOpen = ref(false)
+const agentGraphSaveError = ref('')
 const sessionAgentGraph = ref<{
   root: {
     nodes: unknown[]
@@ -815,25 +817,46 @@ async function onAgentModeRestoreGlobal() {
 async function onAgentGraphCustomize() {
   savingAgentGraph.value = true
   errorText.value = ''
+  agentGraphSaveError.value = ''
   try {
     const res = await apiFetch('/api/agent-settings')
     if (!res.ok) {
-      throw new Error(t('chat.convSettings.saveFailed'))
+      throw new Error(t('chat.convSettings.agentGraphCopyFailed'))
     }
     const data = (await res.json()) as {
+      graphInvalid?: boolean
+      graph?: {
+        root?: {
+          nodes?: unknown[]
+          edges?: unknown[]
+          positions?: Record<string, { x: number; y: number }>
+        }
+        templates?: unknown[]
+      }
       effectiveNodes?: unknown[]
       effectiveEdges?: unknown[]
       effectivePositions?: Record<string, { x: number; y: number }>
-      graph?: { templates?: unknown[] }
     }
+    if (data.graphInvalid === true) {
+      throw new Error(t('chat.convSettings.agentGraphInvalidGlobal'))
+    }
+    // 与设置页编辑器一致：整份 root 原子复制；无落盘图才用 effective 种子
+    const root = data.graph?.root
+    const hasStoredRoot = Array.isArray(root?.nodes) && root.nodes.length > 0
     const payload = {
-      root: {
-        nodes: data.effectiveNodes ?? [],
-        edges: data.effectiveEdges ?? [],
-        ...(data.effectivePositions
-          ? { positions: data.effectivePositions }
-          : {}),
-      },
+      root: hasStoredRoot
+        ? {
+            nodes: root!.nodes ?? [],
+            edges: root!.edges ?? [],
+            ...(root!.positions ? { positions: root!.positions } : {}),
+          }
+        : {
+            nodes: data.effectiveNodes ?? [],
+            edges: data.effectiveEdges ?? [],
+            ...(data.effectivePositions
+              ? { positions: data.effectivePositions }
+              : {}),
+          },
       ...(data.graph?.templates
         ? { templates: data.graph.templates }
         : {}),
@@ -876,14 +899,17 @@ async function onAgentGraphSave(payload: {
 }) {
   savingAgentGraph.value = true
   errorText.value = ''
+  agentGraphSaveError.value = ''
   try {
     await patchConversation({ agentGraph: payload })
     agentGraphOverridden.value = true
     sessionAgentGraph.value = payload
     agentGraphDialogOpen.value = false
   } catch (e) {
-    errorText.value =
+    const msg =
       e instanceof Error ? e.message : t('chat.convSettings.saveFailed')
+    agentGraphSaveError.value = msg
+    errorText.value = msg
   } finally {
     savingAgentGraph.value = false
   }
@@ -1953,8 +1979,12 @@ async function patchConversation(body: Record<string, unknown>) {
       body: JSON.stringify(body),
     })
     if (!res.ok) {
-      const txt = await res.text()
-      throw new Error(txt.slice(0, 200))
+      const raw = (await res.json().catch(async () => {
+        const txt = await res.text().catch(() => '')
+        return { error: txt.slice(0, 200) }
+      })) as { error?: string; detail?: string }
+      const code = raw.detail ?? raw.error ?? 'save_failed'
+      throw new Error(translateApiError(code))
     }
     // 切会话后丢弃过期 PATCH，避免旧背景/BGM 写回当前视图
     if (props.conversationId !== cid) return
@@ -2013,6 +2043,7 @@ async function patchConversation(body: Record<string, unknown>) {
     agentGraphOverridden,
     savingAgentGraph,
     agentGraphDialogOpen,
+    agentGraphSaveError,
     sessionAgentGraph,
     onAgentGraphCustomize,
     onAgentGraphRestoreGlobal,

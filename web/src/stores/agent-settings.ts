@@ -24,13 +24,54 @@ export const useAgentSettingsStore = defineStore('agent-settings', () => {
   const tools = ref<AgentToolCatalogEntry[]>([])
   const nodes = ref<AgentNodeCatalogEntry[]>([])
   const usingDefaultPipeline = ref(true)
+  const graphInvalid = ref(false)
+  const graphInvalidDetail = ref('')
   const effectiveSteps = ref<AgentPipelineStepConfig[]>([])
   const effectiveEdges = ref<AgentFlowEdgeConfig[]>([])
   const effectivePositions = ref<AgentFlowPositions>({})
 
+  /** 串行化全部写操作，避免 mode PUT 与图 PUT 交叉覆盖 */
+  let writeChain: Promise<boolean> = Promise.resolve(true)
+  /** 世代号：旧响应不得覆盖更新图 */
+  let graphEpoch = 0
+
+  function enqueueWrite(task: () => Promise<boolean>): Promise<boolean> {
+    const next = writeChain.then(task, task)
+    writeChain = next.then(
+      () => true,
+      () => true,
+    )
+    return next
+  }
+
+  function applyGetPayload(
+    data: AgentSettingsGetResponse,
+    opts?: { expectedEpoch?: number },
+  ): void {
+    if (
+      opts?.expectedEpoch !== undefined &&
+      opts.expectedEpoch !== graphEpoch
+    ) {
+      // 旧世代响应整包丢弃，避免 settings/mode 被回退
+      return
+    }
+    settings.value = data.settings
+    graph.value = data.graph
+    tools.value = data.tools ?? []
+    nodes.value = data.nodes ?? []
+    usingDefaultPipeline.value = data.usingDefaultPipeline === true
+    graphInvalid.value = data.graphInvalid === true
+    graphInvalidDetail.value = data.graphInvalidDetail?.trim() ?? ''
+    effectiveSteps.value = data.effectiveNodes ?? []
+    effectiveEdges.value = data.effectiveEdges ?? data.graph?.root?.edges ?? []
+    effectivePositions.value =
+      data.effectivePositions ?? data.graph?.root?.positions ?? {}
+  }
+
   async function load(): Promise<boolean> {
     loading.value = true
     errorText.value = ''
+    const epochAtStart = graphEpoch
     try {
       const res = await apiFetch('/api/agent-settings')
       if (!res.ok) {
@@ -39,15 +80,7 @@ export const useAgentSettingsStore = defineStore('agent-settings', () => {
         return false
       }
       const data = (await res.json()) as AgentSettingsGetResponse
-      settings.value = data.settings
-      graph.value = data.graph
-      tools.value = data.tools ?? []
-      nodes.value = data.nodes ?? []
-      usingDefaultPipeline.value = data.usingDefaultPipeline === true
-      effectiveSteps.value = data.effectiveNodes ?? []
-      effectiveEdges.value = data.effectiveEdges ?? data.graph?.root?.edges ?? []
-      effectivePositions.value =
-        data.effectivePositions ?? data.graph?.root?.positions ?? {}
+      applyGetPayload(data, { expectedEpoch: epochAtStart })
       return true
     } catch (e) {
       errorText.value = e instanceof Error ? e.message : String(e)
@@ -64,38 +97,48 @@ export const useAgentSettingsStore = defineStore('agent-settings', () => {
     positions?: AgentFlowPositions
     templates?: AgentGraphTemplate[]
   }): Promise<boolean> {
-    saving.value = true
-    errorText.value = ''
-    try {
-      const res = await apiFetch('/api/agent-settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      })
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as {
-          error?: string
-          detail?: string
+    return enqueueWrite(async () => {
+      saving.value = true
+      errorText.value = ''
+      const epoch = ++graphEpoch
+      try {
+        const res = await apiFetch('/api/agent-settings', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(patch),
+        })
+        if (!res.ok) {
+          const body = (await res.json().catch(() => ({}))) as {
+            error?: string
+            detail?: string
+          }
+          errorText.value = translateApiError(
+            body.detail ?? body.error ?? 'agent_settings_write_failed',
+          )
+          return false
         }
-        errorText.value = translateApiError(
-          body.detail ?? body.error ?? 'agent_settings_write_failed',
-        )
+        const data = (await res.json()) as {
+          settings: AgentSettingsDocument
+          graph?: AgentGraphDocument
+        }
+        if (epoch === graphEpoch) {
+          settings.value = data.settings
+          if (data.graph) graph.value = data.graph
+        }
+        // 刷新目录与 effective*；世代不匹配时不会回退图
+        const reload = await apiFetch('/api/agent-settings')
+        if (reload.ok) {
+          const fresh = (await reload.json()) as AgentSettingsGetResponse
+          applyGetPayload(fresh, { expectedEpoch: epoch })
+        }
+        return true
+      } catch (e) {
+        errorText.value = e instanceof Error ? e.message : String(e)
         return false
+      } finally {
+        saving.value = false
       }
-      const data = (await res.json()) as {
-        settings: AgentSettingsDocument
-        graph?: AgentGraphDocument
-      }
-      settings.value = data.settings
-      if (data.graph) graph.value = data.graph
-      await load()
-      return true
-    } catch (e) {
-      errorText.value = e instanceof Error ? e.message : String(e)
-      return false
-    } finally {
-      saving.value = false
-    }
+    })
   }
 
   async function setAgentMode(mode: AgentMode): Promise<boolean> {
@@ -129,6 +172,8 @@ export const useAgentSettingsStore = defineStore('agent-settings', () => {
     tools,
     nodes,
     usingDefaultPipeline,
+    graphInvalid,
+    graphInvalidDetail,
     effectiveSteps,
     effectiveEdges,
     effectivePositions,

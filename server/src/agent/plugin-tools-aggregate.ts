@@ -76,9 +76,20 @@ export async function collectPluginToolDecls(
     if (!tools?.length) continue
     for (const t of tools) {
       const name = t.name.trim()
-      if (!name || seen.has(name)) continue
+      if (!name) continue
       if (!isOpenAiSafeToolName(name)) continue
-      if (isCoreAgentToolName(name)) continue
+      if (isCoreAgentToolName(name)) {
+        console.warn(
+          `[agent-tools] plugin ${p.id} tool "${name}" conflicts with core tool; skipped`,
+        )
+        continue
+      }
+      if (seen.has(name)) {
+        console.warn(
+          `[agent-tools] duplicate tool name "${name}" from plugin ${p.id}; skipped`,
+        )
+        continue
+      }
       seen.add(name)
       const phase = normalizeAgentToolPhase(t.phase)
       const maxCallsPerTurn = resolveToolMaxCallsPerTurn({
@@ -304,8 +315,16 @@ export async function dispatchAgentNodeCall(opts: {
 
       const manifest = await readPluginManifest(pluginId)
       const nodeDecl = manifest?.nodeTypes?.find((n) => n.type === type)
-      const permissions = Array.isArray(nodeDecl?.permissions)
-        ? nodeDecl!.permissions.filter(
+      // 未在 manifest 声明的 type 不得调用插件（权限预检与能力边界）
+      if (!nodeDecl) {
+        return {
+          ok: false as const,
+          code: 'node_not_supported',
+          detail: `${pluginId}:${type}`,
+        }
+      }
+      const permissions = Array.isArray(nodeDecl.permissions)
+        ? nodeDecl.permissions.filter(
             (p): p is string => typeof p === 'string' && p.trim().length > 0,
           )
         : []

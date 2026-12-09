@@ -18,15 +18,26 @@ function unescapePointerToken(token: string): string {
   return token.replace(/~1/g, '/').replace(/~0/g, '~')
 }
 
-/** 解析 JSON Pointer；根路径 "" 或 "/" → 空 tokens */
+/** 拒绝原型链污染段（__proto__ / prototype / constructor） */
+function isDangerousPointerToken(token: string): boolean {
+  return (
+    token === '__proto__' ||
+    token === 'prototype' ||
+    token === 'constructor'
+  )
+}
+
+/** 解析 JSON Pointer；根路径 "" 或 "/" → 空 tokens；危险段 → null */
 export function parseJsonPointer(path: string): string[] | null {
   if (typeof path !== 'string') return null
   if (path === '' || path === '/') return []
   if (!path.startsWith('/')) return null
-  return path
+  const tokens = path
     .slice(1)
     .split('/')
     .map((t) => unescapePointerToken(t))
+  if (tokens.some(isDangerousPointerToken)) return null
+  return tokens
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -82,10 +93,11 @@ function resolveParent(
       continue
     }
     if (!isPlainObject(cur)) return null
-    if (!(t in cur)) return null
+    if (!Object.hasOwn(cur, t)) return null
     cur = cur[t]
   }
   const last = tokens[tokens.length - 1]!
+  if (isDangerousPointerToken(last)) return null
   if (Array.isArray(cur)) {
     if (last === '-') return { kind: 'array', parent: cur, key: '-' }
     const idx = Number(last)
@@ -100,13 +112,14 @@ function pathExists(root: Record<string, unknown>, tokens: string[]): boolean {
   if (tokens.length === 0) return true
   let cur: unknown = root
   for (const t of tokens) {
+    if (isDangerousPointerToken(t)) return false
     if (Array.isArray(cur)) {
       const idx = Number(t)
       if (!Number.isInteger(idx) || idx < 0 || idx >= cur.length) return false
       cur = cur[idx]
       continue
     }
-    if (!isPlainObject(cur) || !(t in cur)) return false
+    if (!isPlainObject(cur) || !Object.hasOwn(cur, t)) return false
     cur = cur[t]
   }
   return true

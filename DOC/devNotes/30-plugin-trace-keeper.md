@@ -132,7 +132,8 @@ Together 把「扮演正文 + 整表 JSON」绑在同一次 completion：易漂�
 - [x] 与 Together **禁双写**（Agent on 时跳过注入与块解析）  
 - [x] `phase: write` 已挂 `trace_init` + `trace_patch`（init 仅无数据；与 patch 用途互斥；排序不强制）  
 - [x] 本地节点 `trace-keeper.exists`（`nodeTypes` + `runNode`）：`outputs.ok`；配 if/else `prev_node_ok`；**非** LLM tool  
-
+- [x] JSON Pointer 拒 `__proto__` / `prototype` / `constructor`；遍历 `Object.hasOwn`（防原型污染 · 2026-12-09）  
+- [x] 同会话 `live-state` 读改写 `withLiveStateLock`（含 read/exists staging · 2026-12-09）  
 
 - [ ] 侧栏在工具模式轮次后刷新的手工验收  
 - [ ] Separate 与工具模式交互定案（仍作兜底）
@@ -142,7 +143,9 @@ Together 把「扮演正文 + 整表 JSON」绑在同一次 completion：易漂�
 > **非** 侧栏 `patch-state`（今日为整表替换）。LLM tool 用 **ops 列表**，对齐 JSON Patch（[RFC 6902](https://datatracker.ietf.org/doc/html/rfc6902)）子集：仅 **`replace` / `add` / `remove`**（不做 `move` / `copy` / `test`）。  
 > 路径为 JSON Pointer（`/` 分段；数组下标为数字段；`/-` = 数组尾部 append）。  
 > **禁止**：单次传入整表 `state` 覆盖；单次 ops 过多可截断（实现时定上限，建议 ≤ 32）。  
-> **事务**：建议整批原子——任一条失败则整批不落盘，返回失败 op 下标。
+> **禁止**：Pointer 段为 `__proto__` / `prototype` / `constructor`（返回 `invalid_path`；不得污染 `Object.prototype`）。存在性判断用 `Object.hasOwn`，勿用 `in`。  
+> **事务**：建议整批原子——任一条失败则整批不落盘，返回失败 op 下标。  
+> **并发**：同 `conversationId` 的 live 读改写经 `withLiveStateLock` 串行；超时/取消后写盘前再查 `signal`。
 
 基线（默认套件 `scene-tracker-default` / `sample-state.json`）：
 

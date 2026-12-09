@@ -1,6 +1,6 @@
 # 53 · Agent Runtime / Tools / 节点图 — 实施计划
 
-> **状态**：**阶段 1–2 + §17 G0–G3/G5/G6 + 会话图覆盖 + fork 臂嵌套 + GraphDocument 导出/导入已落地** · 全局模式总闸已强制 · 图游标出站 · `agent-graph.json` + 会话 `agentGraph` · **下一刀：loop → G4** · 产品用语统一「流水线」 · 编辑器 `@xyflow/vue` · 剩余清单 **§17.12**
+> **状态**：**阶段 1–2 + §17 G0–G3/G5/G6 + 会话图覆盖 + fork 臂嵌套 + GraphDocument 导出/导入已落地** · 全局模式总闸已强制 · **2026-12-09 审计加固已合入**（fork 禁 write / 臂不推主泡 · live-state 锁 · patch Pointer 防污染 · 设置写队列） · 图游标出站 · `agent-graph.json` + 会话 `agentGraph` · **下一刀：loop → G4** · 产品用语统一「流水线」 · 编辑器 `@xyflow/vue` · 剩余清单 **§17.12**
 
 
 
@@ -687,6 +687,7 @@ flowchart LR
 | 2026-12-09 | 全局 `agentMode` 总闸强制：`resolveEffectiveAgentMode` 在全局 off 时会话无法强开；chat / host-api 出站传 `userId` |
 | 2026-12-09 | GraphDocument 客户端导出/导入（信封 `arousal-agent-graph` + 裸 json）；导入/重置丢弃下钻编辑态 |
 | 2026-12-09 | 会话设置独立 Agent Tab；产品用语「编排图」→「流水线」；全局导航 Agent 置于显示与对话历史之间 |
+| 2026-12-09 | 审计加固合入：fork 禁 write + 臂不推主泡 / armId 不改 suppress；live-state 锁；patch Pointer 防原型污染；设置写队列与 graphInvalid；会话图编辑字段与复制原子性 |
 | 2026-11-24 | §16.9：定案 — 会话覆盖全局、非多预设单文档、模式开关实时切换 |
 
 ---
@@ -1006,6 +1007,15 @@ fork ───┼─▶ sub: lore ─────┼─▶ join ─▶ prose / �
 
 **G6 已实现**：显式 `kind:fork` / `kind:join`；每臂独立 `runAgentLoop`（`runSubAgentArmsParallel`），配额计入父 run；fail-fast。臂为**子图**（可含 branch / 嵌套 fork·join），对外唯一出口为共享 join；`runSubAgentArm` 保留臂内边（指向外层 join 的边改挂 mini `end`）。推荐图画法：并行召回（含条件 read）→ join → prose →（再 branch）write → end；不可用同一次臂内 branch 兼管 prose 后写路径。
 
+**审计加固（2026-12-09 · 合入 `agent`）**：
+
+| 约束 | 行为 |
+|------|------|
+| 臂内工具相位 | **禁止** `phase=write` 工具（校验 `fork_arm_write_forbidden` + 运行时按 `toolMeta` 再拒）；写回须在 join → prose **之后** |
+| 臂上游 SSE | 臂使用**无** `onDelta` 的 complete；token **不**进主泡 |
+| 臂进度事件 | `onProgress` 带 `armId` 时只进审计思维链，**不得**改主请求的 `suppressContent` / `proseCommitted` |
+| live-state | 同会话读改写经 `withLiveStateLock` 串行（含 read/exists 的 staging 写） |
+
 ### 17.5 编辑器：`@xyflow/vue`（Vue Flow 2）
 
 | 项 | 定案 |
@@ -1135,7 +1145,8 @@ start ──▶ prose ──▶ end
 2. 路径上的 `tool` + `prose` → 现有 agent loop 的 `stages`（`start`/`end` 不进模型 stages）。  
 3. **保存校验**允许 `branch` 双出边（至多 then/else）；须自 `start` 可达 `prose`，且自 `prose` 可达 `end`。非 branch 多出边仍拒。完整 then/else 求值见 **G5** 图游标。线性无 branch/node 时仍可用 `walkMainPath` 编译。  
 4. **空图**（`steps: []`，含坏盘回落）→ 最小种子；**非空非法图** → 出站明确错误（`agent_graph_invalid`），**禁止**静默改成种子或旧默认流水线。  
-5. 孤儿上的未知工具不拖垮校验；仅自 start 可达的 tool 须在 catalog。
+5. 孤儿上的未知工具不拖垮校验；仅自 start 可达的 tool 须在 catalog。  
+6. **设置 GET**：语义无效时仍返回落盘原文，并带 `graphInvalid` / `graphInvalidDetail`；`effective*` 可为最小种子（仅供预览/空图编辑）。会话「从全局复制」在 `graphInvalid` 时**拒绝**；有效时整份 `root` 原子复制（勿混 effective 边）。UI 横幅须与「出站硬失败」一致，勿写成「会回退种子」。
 
 #### 落盘（G1 ✅）
 
@@ -1159,7 +1170,8 @@ start ──▶ prose ──▶ end
 | **P2 ✅** | GraphDocument 导出/导入 | 设置页客户端 JSON（信封 `arousal-agent-graph` + 裸 `agent-graph.json`）；确认后整图替换并落盘；导入/重置关闭下钻 |
 | **P2 ✅** | 全局模式总闸强制 | `resolveEffectiveAgentMode`：全局 off → 出站一律 off（会话 on 无效）；chat-routes / host-api 带 `userId` |
 | **P2 ✅** | 会话 Agent Tab + 用语 | 本对话设置独立 Agent Tab；UI「流水线」对齐全局；导航排序显示→Agent→对话历史 |
+| **P0 ✅** | 审计加固 | fork 禁 write / 臂静默 SSE+armId 不改 suppress；live-state 锁；JSON Pointer 拒 `__proto__`；设置写队列与 `graphInvalid` UI；会话图编辑/复制硬化 |
 | **后置** | 自由派活改图、历史回放 tool 消息、设置页真实上游试跑、群聊每 speaker 绑图 | 见 §10.3 / §17.8 |
 
-**已勾选（勿再当缺口）**：G0、G1（`agent-graph.json`）、G2/G2b–G2d、G3、G5、G6、会话图覆盖、fork 臂内嵌套、GraphDocument 导出/导入、全局模式总闸强制、会话 Agent Tab、阶段 1–2 loop/tools/相位。
+**已勾选（勿再当缺口）**：G0、G1（`agent-graph.json`）、G2/G2b–G2d、G3、G5、G6、会话图覆盖、fork 臂内嵌套、GraphDocument 导出/导入、全局模式总闸强制、会话 Agent Tab、阶段 1–2 loop/tools/相位、**2026-12-09 审计加固**。
 

@@ -264,7 +264,8 @@ export async function runChatAgentLoop(
       for (const s of r.auditSteps) {
         forkAuditSteps.push({
           ...s,
-          armId: r.armId,
+          // 保留嵌套臂已写好的 scoped id（如 arm1/arm0），勿打成外层 armId
+          armId: s.armId ?? r.armId,
           tools: s.tools?.map((t) => ({ ...t })),
         })
       }
@@ -278,15 +279,26 @@ export async function runChatAgentLoop(
     }
   }
 
-  /** runtime.settlePending 直调后：drain 审计；仅无 fault 时注入 join 摘要 */
+  /** 延后注入：禁止在 tool_calls 与 tool result 之间插入 user（破坏对话协议） */
+  const pendingForkJoinMessages: string[] = []
+
+  /** settle 后 drain 审计；join 摘要入队，由 prepareStepMessages / settle 回调 flush */
   const drainForkAfterSettle = (): void => {
     const forkResults = graphRuntime?.drainForkJoinResults()
     if (!forkResults?.length) return
     absorbForkToolSuccesses(forkResults)
     if (!runtime.settleFault?.()) {
-      forkLive.getMessages().push({
+      pendingForkJoinMessages.push(
+        formatForkJoinArmResultsUserMessage(forkResults),
+      )
+    }
+  }
+
+  const flushPendingForkJoinMessages = (messages: AgentMessage[]): void => {
+    while (pendingForkJoinMessages.length) {
+      messages.push({
         role: 'user',
-        content: formatForkJoinArmResultsUserMessage(forkResults),
+        content: pendingForkJoinMessages.shift()!,
       })
     }
   }
@@ -614,6 +626,8 @@ export async function runChatAgentLoop(
     settlePending: async () => {
       await runtime.settlePending()
       drainForkAfterSettle()
+      // tool result 入列后的 settle：此时可安全 flush join 摘要
+      flushPendingForkJoinMessages(forkLive.getMessages())
     },
     pipelineFault: useGraphRuntime
       ? () => runtime.settleFault?.() ?? null
@@ -627,14 +641,8 @@ export async function runChatAgentLoop(
       : undefined,
     prepareStepMessages: ({ messages }) => {
       forkLive.getMessages = () => messages
-      const forkResults = graphRuntime?.drainForkJoinResults()
-      if (forkResults?.length) {
-        absorbForkToolSuccesses(forkResults)
-        messages.push({
-          role: 'user',
-          content: formatForkJoinArmResultsUserMessage(forkResults),
-        })
-      }
+      drainForkAfterSettle()
+      flushPendingForkJoinMessages(messages)
       const fault = runtime.settleFault?.()
       if (fault) {
         messages.push({
@@ -695,8 +703,7 @@ export async function runChatAgentLoop(
           } else {
             runtime.onToolFailure(name, out.code)
           }
-          await runtime.settlePending()
-          drainForkAfterSettle()
+          // settle 改由 agent-loop 在 tool result 入列后调用，避免 join 摘要插队
           params.onActivity?.()
           return out
         }

@@ -85,6 +85,10 @@ const editFittedOnce = shallowRef(false)
 
 const isPreview = computed(() => props.mode === 'preview')
 const interactive = computed(() => !isPreview.value && !props.disabled)
+/** 编辑态网格间距；与 Background gap / snapGrid 对齐 */
+const EDIT_GRID = 18
+const gridGap = computed(() => (isPreview.value ? 14 : EDIT_GRID))
+const snapGrid = computed(() => [EDIT_GRID, EDIT_GRID] as [number, number])
 
 const nodeTypes = {
   [AGENT_FLOW_NODE_TOOL]: markRaw(AgentFlowToolNode),
@@ -237,7 +241,11 @@ function onInit(api: VueFlowInstance) {
   }
 }
 
-/** 当前视口左上角（flow 坐标，带内边距）；供新增节点落点 */
+function snapToEditGrid(n: number): number {
+  return EDIT_GRID * Math.round(n / EDIT_GRID)
+}
+
+/** 当前视口左上角（flow 坐标，带内边距）；供新增节点落点（对齐吸附网格） */
 function getPlacementPosition(): { x: number; y: number } {
   const api = flowApi.value
   const pane =
@@ -245,33 +253,37 @@ function getPlacementPosition(): { x: number; y: number } {
     rootEl.value?.querySelector('.vue-flow')
   if (api?.screenToFlowPosition && pane) {
     const rect = pane.getBoundingClientRect()
-    const pad = 28
+    const pad = EDIT_GRID * 2
     const base = api.screenToFlowPosition({
       x: rect.left + pad,
       y: rect.top + pad,
     })
-    // 已有节点太近则斜向错开，避免重叠
-    let { x, y } = base
+    // 已有节点太近则沿网格斜向错开，避免重叠
+    let x = snapToEditGrid(base.x)
+    let y = snapToEditGrid(base.y)
     const occupied = nodes.value.map((n) => n.position)
     for (let i = 0; i < 24; i++) {
       const hit = occupied.some(
-        (p) => Math.abs(p.x - x) < 16 && Math.abs(p.y - y) < 16,
+        (p) => Math.abs(p.x - x) < EDIT_GRID && Math.abs(p.y - y) < EDIT_GRID,
       )
       if (!hit) break
-      x += 28
-      y += 28
+      x += EDIT_GRID * 2
+      y += EDIT_GRID * 2
     }
     return { x, y }
   }
   // 无视口时：在已有包围盒左上外侧
-  if (nodes.value.length === 0) return { x: 40, y: 40 }
+  if (nodes.value.length === 0) return { x: EDIT_GRID * 2, y: EDIT_GRID * 2 }
   let minX = Infinity
   let minY = Infinity
   for (const n of nodes.value) {
     minX = Math.min(minX, n.position.x)
     minY = Math.min(minY, n.position.y)
   }
-  return { x: minX, y: Math.max(0, minY - 140) }
+  return {
+    x: snapToEditGrid(minX),
+    y: snapToEditGrid(Math.max(0, minY - EDIT_GRID * 8)),
+  }
 }
 
 function sortNodesVertical(list: AgentFlowNode[]): AgentFlowNode[] {
@@ -369,6 +381,8 @@ watch(previewStyle, () => {
       :fit-view-options="fitViewOptions()"
       :min-zoom="0.05"
       :max-zoom="isPreview ? 1.35 : 1.5"
+      :snap-to-grid="interactive"
+      :snap-grid="snapGrid"
       :pro-options="{ hideAttribution: true }"
       class="agent-flow-canvas__flow"
       @init="onInit"
@@ -376,7 +390,7 @@ watch(previewStyle, () => {
       @edges-change="onEdgesChange"
       @node-drag-stop="emitGraphFromFlow"
     >
-      <Background :gap="isPreview ? 14 : 18" />
+      <Background :gap="gridGap" />
       <Controls v-if="!isPreview" :show-interactive="false" />
     </VueFlow>
   </div>

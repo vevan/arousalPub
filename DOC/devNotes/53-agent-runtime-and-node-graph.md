@@ -1000,7 +1000,7 @@ fork ───┼─▶ sub: lore ─────┼─▶ join ─▶ prose / �
 - **多→1**：join（多名入端口或约定合并策略）；默认等全部前驱（optional 边可缺席）。  
 - 与「单 agent loop 内连续调多个 tool」不同：子 agent 并行是多 complete / 多 loop，在图里汇合。
 
-**G6 已实现**：显式 `kind:fork` / `kind:join`；每臂独立 `runAgentLoop`（`runSubAgentArmsParallel`），配额计入父 run；fail-fast；落盘仍为 `steps` 袋 + `edges`（非 GraphDocument 大迁移）。
+**G6 已实现**：显式 `kind:fork` / `kind:join`；每臂独立 `runAgentLoop`（`runSubAgentArmsParallel`），配额计入父 run；fail-fast。臂为**子图**（可含 branch / 嵌套 fork·join），对外唯一出口为共享 join；`runSubAgentArm` 保留臂内边（指向外层 join 的边改挂 mini `end`）。推荐图画法：并行召回（含条件 read）→ join → prose →（再 branch）write → end；不可用同一次臂内 branch 兼管 prose 后写路径。
 
 ### 17.5 编辑器：`@xyflow/vue`（Vue Flow 2）
 
@@ -1148,11 +1148,11 @@ start ──▶ prose ──▶ end
 | **P0 ✅** | **会话图覆盖** | `index.agentGraph` 整图覆盖 ∪ 全局；出站 `loadEffectiveAgentGraph`；会话设置复制/编辑/恢复 |
 | **P1 下一刀** | **loop 控制节点** | 调色板「循环」；执行语义另定（次数 / 条件退出） |
 | **P1** | **G4 收束** | 图游标为出站唯一路径；线性 `createAgentPipelineRuntime` 仅无 branch/node/fork/composite 图或删除；可选 `POST …/agent-graphs/:id/run` 试跑 |
-| **P2** | fork 臂内嵌套 | 臂上再 branch/fork（G6 v1 禁止） |
+| **P2 ✅** | fork 臂内嵌套 | 臂为子图（branch / 嵌套 fork·join）；对外唯一出口为共享 join；写路径仍须在 join→prose 后再 branch |
 | **P2** | join 策略扩展 | 非仅 `wait: all`；optional 前驱 |
 | **P2 · 插件** | 字段级 patch | 如迹录字段级 merge（插件 tool，非宿主算法） |
 | **P2 · 插件** | 大纲 / 润色节点 | 插件 `nodeTypes` |
 | **后置** | 自由派活改图、历史回放 tool 消息、设置页真实上游试跑、群聊每 speaker 绑图 | 见 §10.3 / §17.8 |
 
-**已勾选（勿再当缺口）**：G0、G1（`agent-graph.json`）、G2/G2b–G2d、G3、G5、G6、会话图覆盖、阶段 1–2 loop/tools/相位。
+**已勾选（勿再当缺口）**：G0、G1（`agent-graph.json`）、G2/G2b–G2d、G3、G5、G6、会话图覆盖、fork 臂内嵌套、阶段 1–2 loop/tools/相位。
 

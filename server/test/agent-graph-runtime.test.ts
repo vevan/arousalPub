@@ -939,6 +939,381 @@ describe('agent graph runtime G6 fork/join', () => {
       /join_without_fork/,
     )
   })
+
+  it('validate: fork arm may nest branch (then tool / else → join)', () => {
+    validateAgentGraph(
+      [
+        { kind: 'start' },
+        { kind: 'fork', id: 'f' },
+        { kind: 'tool', toolName: 'lore_search', required: true, maxCalls: 1 },
+        {
+          kind: 'node',
+          id: 'ex',
+          type: 'fixture.exists',
+          pluginId: 'fixture-plugin-a',
+        },
+        {
+          kind: 'branch',
+          id: 'br',
+          predicate: { type: 'prev_node_ok', ok: true },
+        },
+        {
+          kind: 'tool',
+          toolName: 'knowledge_search',
+          required: false,
+          maxCalls: 1,
+        },
+        { kind: 'join', id: 'j', wait: 'all' },
+        { kind: 'prose' },
+        { kind: 'end' },
+      ],
+      [
+        { id: 'e0', source: 'start', target: 'fork:f' },
+        { id: 'e1', source: 'fork:f', target: 'tool:lore_search' },
+        { id: 'e2', source: 'fork:f', target: 'node:ex' },
+        { id: 'e3', source: 'tool:lore_search', target: 'join:j' },
+        { id: 'e4', source: 'node:ex', target: 'branch:br' },
+        {
+          id: 'e5',
+          source: 'branch:br',
+          target: 'tool:knowledge_search',
+          sourceHandle: 'then',
+        },
+        {
+          id: 'e6',
+          source: 'branch:br',
+          target: 'join:j',
+          sourceHandle: 'else',
+        },
+        { id: 'e7', source: 'tool:knowledge_search', target: 'join:j' },
+        { id: 'e8', source: 'join:j', target: 'prose' },
+        { id: 'e9', source: 'prose', target: 'end' },
+      ],
+      new Map([
+        ['lore_search', 'read'],
+        ['knowledge_search', 'read'],
+      ]),
+    )
+  })
+
+  it('rejects fork arm that escapes to end instead of join', () => {
+    assert.throws(
+      () =>
+        validateAgentGraph(
+          [
+            { kind: 'start' },
+            { kind: 'fork', id: 'f' },
+            { kind: 'tool', toolName: 'lore_search' },
+            { kind: 'tool', toolName: 'knowledge_search' },
+            { kind: 'join', id: 'j' },
+            { kind: 'prose' },
+            { kind: 'end' },
+          ],
+          [
+            { id: 'a', source: 'start', target: 'fork:f' },
+            { id: 'b', source: 'fork:f', target: 'tool:lore_search' },
+            { id: 'c', source: 'fork:f', target: 'tool:knowledge_search' },
+            { id: 'd', source: 'tool:lore_search', target: 'join:j' },
+            { id: 'e', source: 'tool:knowledge_search', target: 'end' },
+            { id: 'f', source: 'join:j', target: 'prose' },
+            { id: 'g', source: 'prose', target: 'end' },
+          ],
+          new Map([
+            ['lore_search', 'read'],
+            ['knowledge_search', 'read'],
+          ]),
+        ),
+      /fork_arm_invalid|fork_arms_join_mismatch|join_too_few_ins/,
+    )
+  })
+
+  it('validate: fork arm may nest inner fork/join then outer join', () => {
+    validateAgentGraph(
+      [
+        { kind: 'start' },
+        { kind: 'fork', id: 'fo' },
+        { kind: 'tool', toolName: 'lore_search', required: true, maxCalls: 1 },
+        { kind: 'fork', id: 'fi' },
+        {
+          kind: 'tool',
+          toolName: 'knowledge_search',
+          required: true,
+          maxCalls: 1,
+        },
+        {
+          kind: 'tool',
+          toolName: 'memory_search',
+          required: true,
+          maxCalls: 1,
+        },
+        { kind: 'join', id: 'ji', wait: 'all' },
+        { kind: 'join', id: 'jo', wait: 'all' },
+        { kind: 'prose' },
+        { kind: 'end' },
+      ],
+      [
+        { id: 'e0', source: 'start', target: 'fork:fo' },
+        { id: 'e1', source: 'fork:fo', target: 'tool:lore_search' },
+        { id: 'e2', source: 'fork:fo', target: 'fork:fi' },
+        { id: 'e3', source: 'tool:lore_search', target: 'join:jo' },
+        { id: 'e4', source: 'fork:fi', target: 'tool:knowledge_search' },
+        { id: 'e5', source: 'fork:fi', target: 'tool:memory_search' },
+        { id: 'e6', source: 'tool:knowledge_search', target: 'join:ji' },
+        { id: 'e7', source: 'tool:memory_search', target: 'join:ji' },
+        { id: 'e8', source: 'join:ji', target: 'join:jo' },
+        { id: 'e9', source: 'join:jo', target: 'prose' },
+        { id: 'e10', source: 'prose', target: 'end' },
+      ],
+      new Map([
+        ['lore_search', 'read'],
+        ['knowledge_search', 'read'],
+        ['memory_search', 'read'],
+      ]),
+    )
+  })
+
+  it('settles outer fork whose arm nests inner fork; drains nested tool audits', async () => {
+    const armToolCalls = new Map<string, number>()
+    const steps = [
+      { kind: 'start' as const },
+      { kind: 'fork' as const, id: 'fo', maxStepsPerArm: 6 },
+      {
+        kind: 'tool' as const,
+        toolName: 'lore_search',
+        required: true,
+        maxCalls: 1 as const,
+      },
+      { kind: 'fork' as const, id: 'fi', maxStepsPerArm: 3 },
+      {
+        kind: 'tool' as const,
+        toolName: 'knowledge_search',
+        required: true,
+        maxCalls: 1 as const,
+      },
+      {
+        kind: 'tool' as const,
+        toolName: 'memory_search',
+        required: true,
+        maxCalls: 1 as const,
+      },
+      { kind: 'join' as const, id: 'ji', wait: 'all' as const },
+      { kind: 'join' as const, id: 'jo', wait: 'all' as const },
+      { kind: 'prose' as const },
+      { kind: 'end' as const },
+    ]
+    const edges = [
+      { id: 'e0', source: 'start', target: 'fork:fo' },
+      { id: 'e1', source: 'fork:fo', target: 'tool:lore_search' },
+      { id: 'e2', source: 'fork:fo', target: 'fork:fi' },
+      { id: 'e3', source: 'tool:lore_search', target: 'join:jo' },
+      { id: 'e4', source: 'fork:fi', target: 'tool:knowledge_search' },
+      { id: 'e5', source: 'fork:fi', target: 'tool:memory_search' },
+      { id: 'e6', source: 'tool:knowledge_search', target: 'join:ji' },
+      { id: 'e7', source: 'tool:memory_search', target: 'join:ji' },
+      { id: 'e8', source: 'join:ji', target: 'join:jo' },
+      { id: 'e9', source: 'join:jo', target: 'prose' },
+      { id: 'e10', source: 'prose', target: 'end' },
+    ]
+
+    let rt!: ReturnType<typeof createAgentGraphRuntime>
+    rt = createAgentGraphRuntime({
+      steps,
+      edges,
+      toolDefinitions: [loreDef, knowledgeDef, memoryDef],
+      toolMeta: [
+        { name: 'lore_search', phase: 'read', maxCallsPerTurn: 1 },
+        { name: 'knowledge_search', phase: 'read', maxCallsPerTurn: 1 },
+        { name: 'memory_search', phase: 'read', maxCallsPerTurn: 1 },
+      ],
+      parentMaxSteps: 24,
+      runNode: async () => ({ ok: true as const, outputs: { ok: true } }),
+      runParallelArms: async (spec) => {
+        const { runSubAgentArmsParallel } = await import(
+          '../src/agent/agent-subagent-run.js'
+        )
+        return runSubAgentArmsParallel({
+          arms: spec.arms,
+          maxStepsPerArm: spec.maxStepsPerArm,
+          parentStepsRemaining: rt.parentStepsRemaining(),
+          toolDefinitions: [loreDef, knowledgeDef, memoryDef],
+          toolMeta: [
+            { name: 'lore_search', phase: 'read', maxCallsPerTurn: 1 },
+            { name: 'knowledge_search', phase: 'read', maxCallsPerTurn: 1 },
+            { name: 'memory_search', phase: 'read', maxCallsPerTurn: 1 },
+          ],
+          baseMessages: [{ role: 'user', content: 'query' }],
+          runNode: async () => ({ ok: true as const, outputs: { ok: true } }),
+          executeTool: async (name) => {
+            armToolCalls.set(name, (armToolCalls.get(name) ?? 0) + 1)
+            return {
+              ok: true as const,
+              content: JSON.stringify({ hits: [name] }),
+            }
+          },
+          complete: async ({ tools }): Promise<AssistantModelTurn> => {
+            const offered = tools?.[0]?.function.name
+            if (!offered) {
+              return { content: '', toolCalls: [], finishReason: 'stop' }
+            }
+            return {
+              content: '',
+              toolCalls: [
+                {
+                  id: `c-${offered}`,
+                  type: 'function',
+                  function: { name: offered, arguments: '{}' },
+                },
+              ],
+              finishReason: 'tool_calls',
+            }
+          },
+        })
+      },
+    })
+
+    await rt.settlePending()
+    assert.equal(rt.settleFault?.(), null)
+    assert.equal(rt.currentStage().id, 'prose')
+    assert.equal(armToolCalls.get('lore_search'), 1)
+    assert.equal(armToolCalls.get('knowledge_search'), 1)
+    assert.equal(armToolCalls.get('memory_search'), 1)
+
+    const drained = rt.drainForkJoinResults()
+    assert.ok(drained)
+    assert.equal(drained!.length, 2)
+    const nestedArm = drained!.find((r) =>
+      r.auditSteps.some((s) => String(s.armId ?? '').includes('/')),
+    )
+    assert.ok(
+      nestedArm,
+      'outer arm that nested fork must surface scoped nested auditSteps',
+    )
+    assert.ok(nestedArm!.stepsUsed >= 2, 'nested tool steps must count')
+    const nestedTools = nestedArm!.toolSummaries.map((t) => t.name).sort()
+    assert.deepEqual(nestedTools, ['knowledge_search', 'memory_search'])
+  })
+
+  it('settles fork arm with nested branch (else skips tool)', async () => {
+    const armToolCalls = new Map<string, number>()
+    const steps = [
+      { kind: 'start' as const },
+      { kind: 'fork' as const, id: 'f', maxStepsPerArm: 4 },
+      {
+        kind: 'tool' as const,
+        toolName: 'lore_search',
+        required: true,
+        maxCalls: 1 as const,
+      },
+      {
+        kind: 'node' as const,
+        id: 'ex',
+        type: 'fixture.exists',
+        pluginId: 'fixture-plugin-a',
+      },
+      {
+        kind: 'branch' as const,
+        id: 'br',
+        predicate: { type: 'prev_node_ok' as const, ok: true },
+      },
+      {
+        kind: 'tool' as const,
+        toolName: 'knowledge_search',
+        required: false,
+        maxCalls: 1 as const,
+      },
+      { kind: 'join' as const, id: 'j', wait: 'all' as const },
+      { kind: 'prose' as const },
+      { kind: 'end' as const },
+    ]
+    const edges = [
+      { id: 'e0', source: 'start', target: 'fork:f' },
+      { id: 'e1', source: 'fork:f', target: 'tool:lore_search' },
+      { id: 'e2', source: 'fork:f', target: 'node:ex' },
+      { id: 'e3', source: 'tool:lore_search', target: 'join:j' },
+      { id: 'e4', source: 'node:ex', target: 'branch:br' },
+      {
+        id: 'e5',
+        source: 'branch:br',
+        target: 'tool:knowledge_search',
+        sourceHandle: 'then',
+      },
+      {
+        id: 'e6',
+        source: 'branch:br',
+        target: 'join:j',
+        sourceHandle: 'else',
+      },
+      { id: 'e7', source: 'tool:knowledge_search', target: 'join:j' },
+      { id: 'e8', source: 'join:j', target: 'prose' },
+      { id: 'e9', source: 'prose', target: 'end' },
+    ]
+
+    let rt!: ReturnType<typeof createAgentGraphRuntime>
+    rt = createAgentGraphRuntime({
+      steps,
+      edges,
+      toolDefinitions: [loreDef, knowledgeDef],
+      toolMeta: [
+        { name: 'lore_search', phase: 'read', maxCallsPerTurn: 1 },
+        { name: 'knowledge_search', phase: 'read', maxCallsPerTurn: 1 },
+      ],
+      parentMaxSteps: 16,
+      runNode: async () => ({
+        ok: true as const,
+        outputs: { ok: false },
+      }),
+      runParallelArms: async (spec) => {
+        const { runSubAgentArmsParallel } = await import(
+          '../src/agent/agent-subagent-run.js'
+        )
+        return runSubAgentArmsParallel({
+          arms: spec.arms,
+          maxStepsPerArm: spec.maxStepsPerArm,
+          parentStepsRemaining: rt.parentStepsRemaining(),
+          toolDefinitions: [loreDef, knowledgeDef],
+          toolMeta: [
+            { name: 'lore_search', phase: 'read', maxCallsPerTurn: 1 },
+            { name: 'knowledge_search', phase: 'read', maxCallsPerTurn: 1 },
+          ],
+          baseMessages: [{ role: 'user', content: 'query' }],
+          runNode: async () => ({
+            ok: true as const,
+            outputs: { ok: false },
+          }),
+          executeTool: async (name) => {
+            armToolCalls.set(name, (armToolCalls.get(name) ?? 0) + 1)
+            return {
+              ok: true as const,
+              content: JSON.stringify({ hits: [name] }),
+            }
+          },
+          complete: async ({ tools }): Promise<AssistantModelTurn> => {
+            const offered = tools?.[0]?.function.name
+            if (!offered) {
+              return { content: '', toolCalls: [], finishReason: 'stop' }
+            }
+            return {
+              content: '',
+              toolCalls: [
+                {
+                  id: `c-${offered}`,
+                  type: 'function',
+                  function: { name: offered, arguments: '{}' },
+                },
+              ],
+              finishReason: 'tool_calls',
+            }
+          },
+        })
+      },
+    })
+
+    await rt.settlePending()
+    assert.equal(rt.settleFault?.(), null)
+    assert.equal(rt.currentStage().id, 'prose')
+    assert.equal(armToolCalls.get('lore_search'), 1)
+    assert.equal(armToolCalls.get('knowledge_search'), undefined)
+  })
 })
 
 describe('agent graph runtime G3 composite', () => {

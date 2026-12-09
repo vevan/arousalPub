@@ -142,8 +142,11 @@ export type AgentSettingsGetResponse = {
   graph: AgentGraphDocument
   tools: AgentToolCatalogEntry[]
   nodes?: AgentNodeCatalogEntry[]
-  /** true = 使用最小种子 start→prose→end（未落盘自定义图） */
+  /** true = 磁盘无自定义图（空）；无效图仍算有落盘 */
   usingDefaultPipeline: boolean
+  /** 落盘图语义无效：graph 仍是原文，effective* 用最小种子 */
+  graphInvalid?: boolean
+  graphInvalidDetail?: string
   effectiveNodes: AgentPipelineStepConfig[]
   effectiveEdges?: AgentFlowEdgeConfig[]
   effectivePositions?: AgentFlowPositions

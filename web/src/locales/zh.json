@@ -686,7 +686,7 @@
       "startNodeHint": "流程入口。出站只执行从这里连到「结束」且经过「正文」的主路径。",
       "endNodeHint": "流程出口。主路径必须到达这里。",
       "branchNodeHint": "根据上一步结果走「成立」或「不成立」两条分支。",
-      "forkNodeHint": "多条出边并行跑独立子 agent；各臂须汇入同一汇合节点。",
+      "forkNodeHint": "多条出边并行跑独立子 agent；各臂须汇入同一汇合（臂内可含条件分支/嵌套扇出）。",
       "joinNodeHint": "等待全部并行臂完成后继续下游。",
       "compositeNodeHint": "引用可复用子图模板；运行时展开执行模板内流程。",
       "catalog": {
@@ -760,7 +760,7 @@
       "errForkTooFewOuts": "扇出节点至少需要两条出边",
       "errJoinTooFewIns": "汇合节点至少需要两条入边",
       "errJoinTooManyOuts": "汇合节点最多一条出边",
-      "errForkArmInvalid": "扇出臂须为线性工具/插件节点并汇入同一汇合",
+      "errForkArmInvalid": "扇出臂须汇入同一汇合；臂内可为工具/插件节点、条件分支或嵌套扇出，不能直连结束或正文",
       "errForkArmEmpty": "扇出臂不能为空（直接连到汇合）",
       "errForkArmsJoinMismatch": "同一扇出的各臂必须汇入同一个汇合节点",
       "errJoinWithoutFork": "汇合节点必须由扇出臂汇入，不能单独用条件分支拼多入边",

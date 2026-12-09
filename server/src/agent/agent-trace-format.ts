@@ -7,7 +7,7 @@ import type { AgentLoopProgressEvent } from './agent-loop.js'
 import type { AgentLoopToolTrace } from './types.js'
 
 function armLabel(armId?: string): string {
-  return armId ? ` · arm \`${armId}\`` : ''
+  return armId ? ` · \`${armId}\`` : ''
 }
 
 export function formatStepStartReasoningChunk(

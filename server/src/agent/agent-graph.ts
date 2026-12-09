@@ -86,35 +86,141 @@ function isBranchStep(
   return step?.kind === 'branch'
 }
 
-/** fork 臂：自首节点线性走到 join；中间仅 tool|node */
+/** fork 臂子图（不含外层汇合 join；指向该 join 的边仍保留在 armEdges 里供改挂） */
+export type ForkArmWalkOk = {
+  ok: true
+  joinId: string
+  entryId: string
+  armSteps: AgentPipelineStepConfig[]
+  armEdges: AgentFlowEdgeConfig[]
+}
+
+/**
+ * fork 臂：从入口收集子图直至外层 join。
+ * 允许 tool|node|branch|fork|join（嵌套 fork 须先汇到内层 join，再继续走向外层 join）。
+ * 所有路径的对外出口必须是同一 join；禁止 start/end/prose/composite。
+ */
 export function walkForkArmToJoin(
   startId: string,
   byId: Map<string, AgentPipelineStepConfig>,
   outs: Map<string, AgentFlowEdgeConfig[]>,
-):
-  | { ok: true; joinId: string; armSteps: AgentPipelineStepConfig[] }
-  | { ok: false; code: string } {
-  const armSteps: AgentPipelineStepConfig[] = []
-  let cur = startId
-  const seen = new Set<string>()
-  for (let guard = 0; guard < 64; guard++) {
-    if (seen.has(cur)) return { ok: false, code: 'fork_arm_invalid' }
-    seen.add(cur)
-    const step = byId.get(cur)
-    if (!step) return { ok: false, code: 'edge_endpoint_missing' }
-    if (step.kind === 'join') {
-      if (armSteps.length === 0) return { ok: false, code: 'fork_arm_empty' }
-      return { ok: true, joinId: agentStepNodeId(step), armSteps }
+): ForkArmWalkOk | { ok: false; code: string } {
+  const entry = byId.get(startId)
+  if (!entry) return { ok: false, code: 'edge_endpoint_missing' }
+  if (entry.kind === 'join') return { ok: false, code: 'fork_arm_empty' }
+
+  const armStepById = new Map<string, AgentPipelineStepConfig>()
+  const armEdges: AgentFlowEdgeConfig[] = []
+  const edgeKeys = new Set<string>()
+
+  const addStep = (s: AgentPipelineStepConfig): void => {
+    const id = agentStepNodeId(s)
+    if (!armStepById.has(id)) armStepById.set(id, s)
+  }
+  const addEdge = (e: AgentFlowEdgeConfig): void => {
+    const k = `${e.id}\0${e.source}\0${e.target}\0${e.sourceHandle ?? ''}`
+    if (edgeKeys.has(k)) return
+    edgeKeys.add(k)
+    armEdges.push(e)
+  }
+
+  const walk = (
+    id: string,
+    pathSeen: Set<string>,
+  ): { ok: true; joinId: string } | { ok: false; code: string } => {
+    if (pathSeen.has(id)) return { ok: false, code: 'fork_arm_invalid' }
+    const s = byId.get(id)
+    if (!s) return { ok: false, code: 'edge_endpoint_missing' }
+
+    if (s.kind === 'join') {
+      return { ok: true, joinId: agentStepNodeId(s) }
     }
-    if (step.kind !== 'tool' && step.kind !== 'node') {
+    if (
+      s.kind === 'start' ||
+      s.kind === 'end' ||
+      s.kind === 'prose' ||
+      s.kind === 'composite'
+    ) {
       return { ok: false, code: 'fork_arm_invalid' }
     }
-    armSteps.push(step)
-    const next = outs.get(cur) ?? []
+
+    const nextSeen = new Set(pathSeen)
+    nextSeen.add(id)
+
+    if (s.kind === 'fork') {
+      addStep(s)
+      const forkOuts = outs.get(id) ?? []
+      if (forkOuts.length < 2) return { ok: false, code: 'fork_too_few_outs' }
+      let innerJoin: string | null = null
+      for (const e of forkOuts) {
+        addEdge(e)
+        const inner = walkForkArmToJoin(e.target, byId, outs)
+        if (!inner.ok) return inner
+        if (innerJoin === null) innerJoin = inner.joinId
+        else if (innerJoin !== inner.joinId) {
+          return { ok: false, code: 'fork_arms_join_mismatch' }
+        }
+        for (const st of inner.armSteps) addStep(st)
+        for (const ed of inner.armEdges) addEdge(ed)
+      }
+      const joinStep = byId.get(innerJoin!)
+      if (!joinStep || joinStep.kind !== 'join') {
+        return { ok: false, code: 'fork_arm_invalid' }
+      }
+      addStep(joinStep)
+      const joinOuts = outs.get(innerJoin!) ?? []
+      if (joinOuts.length !== 1) return { ok: false, code: 'fork_arm_invalid' }
+      addEdge(joinOuts[0]!)
+      return walk(joinOuts[0]!.target, nextSeen)
+    }
+
+    if (s.kind === 'branch') {
+      addStep(s)
+      const branchOuts = outs.get(id) ?? []
+      if (branchOuts.length === 0) return { ok: false, code: 'branch_no_outs' }
+      if (branchOuts.length > 2) {
+        return { ok: false, code: 'branch_too_many_outs' }
+      }
+      if (branchOuts.length === 2) {
+        const thenN = branchOuts.filter((e) => e.sourceHandle === 'then').length
+        const elseN = branchOuts.filter((e) => e.sourceHandle === 'else').length
+        if (thenN !== 1 || elseN !== 1) {
+          return { ok: false, code: 'branch_handles_required' }
+        }
+      }
+      let joinId: string | null = null
+      for (const e of branchOuts) {
+        addEdge(e)
+        const r = walk(e.target, nextSeen)
+        if (!r.ok) return r
+        if (joinId === null) joinId = r.joinId
+        else if (joinId !== r.joinId) {
+          return { ok: false, code: 'fork_arms_join_mismatch' }
+        }
+      }
+      return { ok: true, joinId: joinId! }
+    }
+
+    if (s.kind !== 'tool' && s.kind !== 'node') {
+      return { ok: false, code: 'fork_arm_invalid' }
+    }
+    addStep(s)
+    const next = outs.get(id) ?? []
     if (next.length !== 1) return { ok: false, code: 'fork_arm_invalid' }
-    cur = next[0]!.target
+    addEdge(next[0]!)
+    return walk(next[0]!.target, nextSeen)
   }
-  return { ok: false, code: 'fork_arm_invalid' }
+
+  const result = walk(startId, new Set())
+  if (!result.ok) return result
+  if (armStepById.size === 0) return { ok: false, code: 'fork_arm_empty' }
+  return {
+    ok: true,
+    joinId: result.joinId,
+    entryId: startId,
+    armSteps: [...armStepById.values()],
+    armEdges,
+  }
 }
 
 /** 解析 fork 的全部并行臂（校验已通过时供运行时使用） */
@@ -126,14 +232,24 @@ export function collectForkArms(
   | {
       ok: true
       joinId: string
-      arms: { armId: string; steps: AgentPipelineStepConfig[] }[]
+      arms: {
+        armId: string
+        entryId: string
+        steps: AgentPipelineStepConfig[]
+        edges: AgentFlowEdgeConfig[]
+      }[]
     }
   | { ok: false; code: string } {
   const byId = indexAgentSteps(steps)
   const outs = agentEdgeAdjacency(edges)
   const outEdges = outs.get(forkNodeId) ?? []
   if (outEdges.length < 2) return { ok: false, code: 'fork_too_few_outs' }
-  const arms: { armId: string; steps: AgentPipelineStepConfig[] }[] = []
+  const arms: {
+    armId: string
+    entryId: string
+    steps: AgentPipelineStepConfig[]
+    edges: AgentFlowEdgeConfig[]
+  }[] = []
   let joinId: string | null = null
   for (let i = 0; i < outEdges.length; i++) {
     const edge = outEdges[i]!
@@ -143,9 +259,12 @@ export function collectForkArms(
     else if (joinId !== walked.joinId) {
       return { ok: false, code: 'fork_arms_join_mismatch' }
     }
+    // 仅序号：模型/审计用；路由靠 entryId。嵌套 fork 时由各自 collect 独立编号
     arms.push({
-      armId: `${forkNodeId}:arm${i}:${agentStepNodeId(walked.armSteps[0]!)}`,
+      armId: `arm${i}`,
+      entryId: walked.entryId,
       steps: walked.armSteps,
+      edges: walked.armEdges,
     })
   }
   return { ok: true, joinId: joinId!, arms }
@@ -302,8 +421,9 @@ export function validateAgentGraph(
     ins.set(e.target, list)
   }
 
-  // 可达 fork/join：臂须线性汇同一 join；臂上仅 tool|node
+  // 可达 fork/join：各臂子图汇同一 join（臂内可 branch / 嵌套 fork）
   const joinOwnerFork = new Map<string, string>()
+  const joinArmNodeIds = new Map<string, Set<string>>()
   for (const id of reachable) {
     const step = byId.get(id)
     if (!step) continue
@@ -322,6 +442,7 @@ export function validateAgentGraph(
       throw new AgentSettingsValidationError('fork_too_few_outs')
     }
     let sharedJoinId: string | null = null
+    const armNodes = new Set<string>()
     for (const edge of outEdges) {
       const arm = walkForkArmToJoin(edge.target, byId, outs)
       if (!arm.ok) {
@@ -331,6 +452,9 @@ export function validateAgentGraph(
       else if (sharedJoinId !== arm.joinId) {
         throw new AgentSettingsValidationError('fork_arms_join_mismatch')
       }
+      for (const st of arm.armSteps) {
+        armNodes.add(agentStepNodeId(st))
+      }
     }
     if (sharedJoinId) {
       const prev = joinOwnerFork.get(sharedJoinId)
@@ -338,32 +462,16 @@ export function validateAgentGraph(
         throw new AgentSettingsValidationError('join_multiple_forks')
       }
       joinOwnerFork.set(sharedJoinId, id)
+      joinArmNodeIds.set(sharedJoinId, armNodes)
     }
   }
 
-  // join 的每条入边前驱沿唯一入边回溯须到达所属 fork（禁止 branch 双路冒充 join）
-  for (const [joinId, forkId] of joinOwnerFork) {
+  // join 入边源须落在所属 fork 的某臂子图内（禁止图外 branch 双路冒充 join）
+  for (const [joinId] of joinOwnerFork) {
+    const armNodes = joinArmNodeIds.get(joinId) ?? new Set()
     const inEdges = ins.get(joinId) ?? []
     for (const ie of inEdges) {
-      let cur = ie.source
-      const seen = new Set<string>()
-      let ok = false
-      for (let g = 0; g < 64; g++) {
-        if (seen.has(cur)) break
-        seen.add(cur)
-        if (cur === forkId) {
-          ok = true
-          break
-        }
-        const s = byId.get(cur)
-        if (!s || s.kind === 'branch' || s.kind === 'join' || s.kind === 'start') {
-          break
-        }
-        const preds = ins.get(cur) ?? []
-        if (preds.length !== 1) break
-        cur = preds[0]!.source
-      }
-      if (!ok) {
+      if (!armNodes.has(ie.source)) {
         throw new AgentSettingsValidationError('join_pred_not_from_fork')
       }
     }

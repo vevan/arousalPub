@@ -158,14 +158,30 @@ function cloneTemplates(list: AgentGraphTemplate[]): AgentGraphTemplate[] {
 }
 
 function syncLocalFromStore() {
-  localSteps.value = cloneSteps(effectiveSteps.value)
-  localEdges.value = JSON.parse(
-    JSON.stringify(toRaw(effectiveEdges.value ?? [])),
-  ) as AgentFlowEdgeConfig[]
-  localPositions.value = JSON.parse(
-    JSON.stringify(toRaw(effectivePositions.value ?? {})),
-  ) as AgentFlowPositions
-  localTemplates.value = cloneTemplates(graph.value?.templates ?? [])
+  const root = graph.value?.root
+  const storedNodes = root?.nodes ?? []
+  const storedTemplates = graph.value?.templates ?? []
+  // 有落盘图（含暂时无效）→ 用原文编辑；仅空图才用 effective 种子
+  const useStored =
+    storedNodes.length > 0 || storedTemplates.length > 0
+  if (useStored) {
+    localSteps.value = cloneSteps(storedNodes)
+    localEdges.value = JSON.parse(
+      JSON.stringify(toRaw(root?.edges ?? [])),
+    ) as AgentFlowEdgeConfig[]
+    localPositions.value = JSON.parse(
+      JSON.stringify(toRaw(root?.positions ?? {})),
+    ) as AgentFlowPositions
+  } else {
+    localSteps.value = cloneSteps(effectiveSteps.value)
+    localEdges.value = JSON.parse(
+      JSON.stringify(toRaw(effectiveEdges.value ?? [])),
+    ) as AgentFlowEdgeConfig[]
+    localPositions.value = JSON.parse(
+      JSON.stringify(toRaw(effectivePositions.value ?? {})),
+    ) as AgentFlowPositions
+  }
+  localTemplates.value = cloneTemplates(storedTemplates)
   // 禁止无边时按 steps 数组静默串链；边由服务端种子或用户手连
   stepsDirty.value = false
   errorText.value = ''
@@ -447,11 +463,9 @@ async function persistGraph(payload?: {
   const edges = payload?.edges ?? localEdges.value
   const positions = payload?.positions ?? localPositions.value
   const templates = payload?.templates ?? localTemplates.value
+  // 无效拓扑仍落盘，避免编辑中途丢图；错误仅提示
   const err = validateLocal(steps, edges, templates)
-  if (err) {
-    errorText.value = err
-    return false
-  }
+  errorText.value = err ?? ''
   return enqueuePersist(async () => {
     const ok = await store.saveGraph({ steps, edges, positions, templates })
     if (ok) {
@@ -470,6 +484,8 @@ async function persistGraph(payload?: {
           localTemplates.value = cloneTemplates(templates)
         }
       }
+      // 保存后 load 可能带回 graphInvalid；保留校验提示
+      if (err) errorText.value = err
     }
     return ok
   })
@@ -718,11 +734,8 @@ async function persistDrillGraph(payload?: {
   const edges = payload?.edges ?? drillEdges.value
   const positions = payload?.positions ?? drillPositions.value
   const pathResult = validateTemplateLocal(steps, edges)
-  if ('error' in pathResult) {
-    drillError.value = t(`settings.agent.${pathResult.error}`)
-    return false
-  }
-  drillError.value = ''
+  drillError.value =
+    'error' in pathResult ? t(`settings.agent.${pathResult.error}`) : ''
   drillSteps.value = steps
   drillEdges.value = edges
   drillPositions.value = positions
@@ -739,6 +752,7 @@ async function persistDrillGraph(payload?: {
   )
   localTemplates.value = templates
   stepsDirty.value = true
+  // 子图暂时无效也落盘，避免下钻编辑丢失
   const ok = await persistGraph({
     steps: localSteps.value,
     edges: localEdges.value,
@@ -746,6 +760,9 @@ async function persistDrillGraph(payload?: {
     templates,
   })
   if (ok) drillDirty.value = false
+  if ('error' in pathResult) {
+    drillError.value = t(`settings.agent.${pathResult.error}`)
+  }
   return ok
 }
 
@@ -759,12 +776,6 @@ function onDrillCanvasGraph(payload: {
   drillEdges.value = payload.edges
   drillPositions.value = payload.positions
   drillDirty.value = true
-  const pathResult = validateTemplateLocal(payload.steps, payload.edges)
-  if ('error' in pathResult) {
-    drillError.value = t(`settings.agent.${pathResult.error}`)
-    return
-  }
-  drillError.value = ''
   void persistDrillGraph(payload)
 }
 
@@ -876,13 +887,7 @@ function removeStep(index: number) {
   localEdges.value = edges
   localPositions.value = positions
   stepsDirty.value = true
-  const err = validateLocal(next, edges)
-  if (err) {
-    // 删断主路径：保留本地 dirty 以便重连，不回滚、不自动 PUT
-    errorText.value = err
-    return
-  }
-  errorText.value = ''
+  // 断主路径也落盘，避免刷新丢编辑；仍提示错误
   void persistGraph({ steps: next, edges, positions }).then((ok) => {
     if (!ok) {
       localSteps.value = snapshot.steps
@@ -897,17 +902,11 @@ function onCanvasGraph(payload: {
   edges: AgentFlowEdgeConfig[]
   positions: AgentFlowPositions
 }) {
-  // 始终接受本地布局/连线，便于断边后重连；仅合法时自动落盘
+  // 始终接受本地布局/连线；无效拓扑也落盘，避免刷新丢图
   localSteps.value = payload.steps
   localEdges.value = payload.edges
   localPositions.value = payload.positions
   stepsDirty.value = true
-  const err = validateLocal(payload.steps, payload.edges)
-  if (err) {
-    errorText.value = err
-    return
-  }
-  errorText.value = ''
   void persistGraph(payload)
 }
 

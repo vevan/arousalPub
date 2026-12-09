@@ -49,7 +49,12 @@ export type GraphRunNodeFn = (
 export type GraphRunParallelArmsFn = (spec: {
   forkId: string
   joinId: string
-  arms: { armId: string; steps: AgentPipelineStepConfig[] }[]
+  arms: {
+    armId: string
+    entryId: string
+    steps: AgentPipelineStepConfig[]
+    edges: import('./agent-settings-types.js').AgentFlowEdgeConfig[]
+  }[]
   maxStepsPerArm: number
 }) => Promise<
   | { ok: true; results: SubAgentArmResult[]; stepsUsedTotal: number }
@@ -416,7 +421,7 @@ export function createAgentGraphRuntime(opts: {
 
     if (activeChild) {
       await activeChild.settlePending()
-      const childFault = activeChild.settleFault()
+      const childFault = activeChild.settleFault?.() ?? null
       if (childFault) {
         latchFault(childFault)
         return
@@ -511,7 +516,7 @@ export function createAgentGraphRuntime(opts: {
         activeChildPred = childPred
         activeCompositeId = cid
         await child.settlePending()
-        const childFault = child.settleFault()
+        const childFault = child.settleFault?.() ?? null
         if (childFault) {
           latchFault(childFault)
           return

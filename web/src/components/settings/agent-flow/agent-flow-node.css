@@ -133,7 +133,7 @@
   color: rgba(var(--v-theme-on-surface), 0.65);
 }
 
-.agent-flow-node :deep(.vue-flow__handle) {
+.agent-flow-node .vue-flow__handle {
   width: 8px;
   height: 8px;
   background: rgb(var(--v-theme-primary));

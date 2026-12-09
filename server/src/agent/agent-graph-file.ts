@@ -397,6 +397,7 @@ export function validateAgentGraphDocument(
 function parseTemplates(
   raw: unknown,
   phaseByTool: ReadonlyMap<string, 'read' | 'write'>,
+  validateSemantics: boolean,
 ): AgentGraphTemplate[] | undefined {
   if (raw === undefined) return undefined
   if (!Array.isArray(raw)) {
@@ -431,7 +432,9 @@ function parseTemplates(
     }
     const positions = parsePositions(o.positions)
     if (positions) tpl.positions = positions
-    validateAgentGraphTemplate(tpl, phaseByTool)
+    if (validateSemantics) {
+      validateAgentGraphTemplate(tpl, phaseByTool)
+    }
     out.push(tpl)
   }
   return out
@@ -458,6 +461,7 @@ function parseRoot(
   raw: unknown,
   phaseByTool: ReadonlyMap<string, 'read' | 'write'>,
   templates: AgentGraphTemplate[] | undefined,
+  validateSemantics: boolean,
 ): AgentGraphRoot {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new AgentSettingsValidationError('root_invalid')
@@ -470,11 +474,13 @@ function parseRoot(
     parseStepItem(item, i),
   )
   const edges = parseEdges(o.edges) ?? []
-  if (nodes.length > 0) {
-    validateAgentGraphDocument(nodes, phaseByTool, edges, templates)
-  } else if (templates?.length) {
-    for (const t of templates) {
-      validateAgentGraphTemplate(t, phaseByTool)
+  if (validateSemantics) {
+    if (nodes.length > 0) {
+      validateAgentGraphDocument(nodes, phaseByTool, edges, templates)
+    } else if (templates?.length) {
+      for (const t of templates) {
+        validateAgentGraphTemplate(t, phaseByTool)
+      }
     }
   }
   const positions = parsePositions(o.positions)
@@ -498,9 +504,18 @@ export function sanitizeAgentGraphNodes(
   }
 }
 
+export type ParseAgentGraphOptions = {
+  phaseByTool?: ReadonlyMap<string, 'read' | 'write'>
+  /**
+   * true（默认）= 拓扑/模板语义校验。
+   * false = 仅结构解析，允许暂时无效图落盘，避免编辑中途丢数据。
+   */
+  validateSemantics?: boolean
+}
+
 export function parseAgentGraphDocument(
   raw: unknown,
-  opts?: { phaseByTool?: ReadonlyMap<string, 'read' | 'write'> },
+  opts?: ParseAgentGraphOptions,
 ): AgentGraphDocument {
   if (!raw || typeof raw !== 'object') {
     throw new AgentSettingsValidationError('document_invalid')
@@ -510,8 +525,9 @@ export function parseAgentGraphDocument(
     throw new AgentSettingsValidationError('schema_version_invalid')
   }
   const phaseByTool = opts?.phaseByTool ?? new Map()
-  const templates = parseTemplates(o.templates, phaseByTool)
-  const root = parseRoot(o.root, phaseByTool, templates)
+  const validateSemantics = opts?.validateSemantics !== false
+  const templates = parseTemplates(o.templates, phaseByTool, validateSemantics)
+  const root = parseRoot(o.root, phaseByTool, templates, validateSemantics)
   const doc: AgentGraphDocument = {
     schemaVersion: AGENT_GRAPH_SCHEMA_VERSION,
     root,
@@ -522,11 +538,12 @@ export function parseAgentGraphDocument(
 }
 
 /**
- * 读盘。缺文件 → 空图；坏 JSON / 校验失败 → **抛错**（禁止静默空图以免写回抹盘）。
+ * 读盘。缺文件 → 空图；坏 JSON / 结构非法 → 抛错。
+ * 语义无效图用 validateSemantics:false 读出原文，供编辑器保留。
  */
 export async function readAgentGraphDocument(
   userId?: string,
-  opts?: { phaseByTool?: ReadonlyMap<string, 'read' | 'write'> },
+  opts?: ParseAgentGraphOptions,
 ): Promise<AgentGraphDocument> {
   try {
     const p = getAgentGraphPath(userId)
@@ -538,7 +555,11 @@ export async function readAgentGraphDocument(
     } catch {
       throw new AgentSettingsValidationError('agent_graph_json_invalid')
     }
-    return parseAgentGraphDocument(raw, opts)
+    return parseAgentGraphDocument(raw, {
+      ...opts,
+      // 读盘默认宽松：磁盘上可能是编辑中的无效图
+      validateSemantics: opts?.validateSemantics ?? false,
+    })
   } catch (e) {
     if (
       e instanceof AgentSettingsValidationError &&
@@ -554,9 +575,13 @@ export async function readAgentGraphDocument(
 export async function writeAgentGraphDocument(
   doc: AgentGraphDocument,
   userId?: string,
-  opts?: { phaseByTool?: ReadonlyMap<string, 'read' | 'write'> },
+  opts?: ParseAgentGraphOptions,
 ): Promise<AgentGraphDocument> {
-  const parsed = parseAgentGraphDocument(doc, opts)
+  const parsed = parseAgentGraphDocument(doc, {
+    ...opts,
+    // 写盘默认宽松：允许暂时无效拓扑，出站仍走 validate
+    validateSemantics: opts?.validateSemantics ?? false,
+  })
   const next: AgentGraphDocument = {
     ...parsed,
     updatedAt: new Date().toISOString(),

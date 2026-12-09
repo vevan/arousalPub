@@ -686,7 +686,7 @@
       "startNodeHint": "Flow entry. Only the path from here through Prose to End runs outbound.",
       "endNodeHint": "Flow exit. The main path must reach here.",
       "branchNodeHint": "Branches to then/else based on the previous step’s result.",
-      "forkNodeHint": "Fan-out: each outgoing edge runs an independent sub-agent; arms must meet at one join.",
+      "forkNodeHint": "Fan-out: each outgoing edge runs an independent sub-agent; arms must meet at one join (nested branch/fork allowed inside an arm).",
       "joinNodeHint": "Fan-in: wait for all parallel arms, then continue.",
       "compositeNodeHint": "References a reusable subgraph template; expanded at runtime.",
       "catalog": {
@@ -760,7 +760,7 @@
       "errForkTooFewOuts": "A fork needs at least two outgoing edges",
       "errJoinTooFewIns": "A join needs at least two incoming edges",
       "errJoinTooManyOuts": "A join may have at most one outgoing edge",
-      "errForkArmInvalid": "Each fork arm must be a linear tool/node path into the same join",
+      "errForkArmInvalid": "Each fork arm must reach the same join; arms may include tools/nodes, branches, or nested forks—not direct edges to end/prose",
       "errForkArmEmpty": "A fork arm cannot be empty (direct edge to join)",
       "errForkArmsJoinMismatch": "All arms of a fork must meet at the same join",
       "errJoinWithoutFork": "A join must be fed by fork arms, not by branch multi-ins alone",

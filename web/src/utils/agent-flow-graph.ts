@@ -310,33 +310,103 @@ export function stepsToFlowElements(
   return { nodes, edges: [] }
 }
 
-/** 与服务端 walkForkArmToJoin 对齐 */
+/**
+ * 与服务端 walkForkArmToJoin 对齐：臂为子图（tool|node|branch|fork|join），
+ * 对外唯一出口为同一 join。
+ */
 function walkForkArmLocal(
   startId: string,
   byId: Map<string, AgentPipelineStepConfig>,
   outs: Map<string, AgentFlowEdgeConfig[]>,
-): { joinId: string } | { error: string } {
-  const armSteps: AgentPipelineStepConfig[] = []
-  let cur = startId
-  const seen = new Set<string>()
-  for (let guard = 0; guard < 64; guard++) {
-    if (seen.has(cur)) return { error: 'errForkArmInvalid' }
-    seen.add(cur)
-    const step = byId.get(cur)
-    if (!step) return { error: 'errEdgeEndpoint' }
-    if (step.kind === 'join') {
-      if (armSteps.length === 0) return { error: 'errForkArmEmpty' }
-      return { joinId: stepNodeId(step) }
-    }
-    if (step.kind !== 'tool' && step.kind !== 'node') {
+): { joinId: string; armNodeIds: Set<string> } | { error: string } {
+  const entry = byId.get(startId)
+  if (!entry) return { error: 'errEdgeEndpoint' }
+  if (entry.kind === 'join') return { error: 'errForkArmEmpty' }
+
+  const armNodeIds = new Set<string>()
+
+  const walk = (
+    id: string,
+    pathSeen: Set<string>,
+  ): { joinId: string } | { error: string } => {
+    if (pathSeen.has(id)) return { error: 'errForkArmInvalid' }
+    const s = byId.get(id)
+    if (!s) return { error: 'errEdgeEndpoint' }
+
+    if (s.kind === 'join') return { joinId: stepNodeId(s) }
+    if (
+      s.kind === 'start' ||
+      s.kind === 'end' ||
+      s.kind === 'prose' ||
+      s.kind === 'composite'
+    ) {
       return { error: 'errForkArmInvalid' }
     }
-    armSteps.push(step)
-    const next = outs.get(cur) ?? []
+
+    const nextSeen = new Set(pathSeen)
+    nextSeen.add(id)
+
+    if (s.kind === 'fork') {
+      armNodeIds.add(id)
+      const forkOuts = outs.get(id) ?? []
+      if (forkOuts.length < 2) return { error: 'errForkTooFewOuts' }
+      let innerJoin: string | null = null
+      for (const e of forkOuts) {
+        const inner = walkForkArmLocal(e.target, byId, outs)
+        if ('error' in inner) return inner
+        if (innerJoin === null) innerJoin = inner.joinId
+        else if (innerJoin !== inner.joinId) {
+          return { error: 'errForkArmsJoinMismatch' }
+        }
+        for (const nid of inner.armNodeIds) armNodeIds.add(nid)
+      }
+      const joinStep = byId.get(innerJoin!)
+      if (!joinStep || joinStep.kind !== 'join') {
+        return { error: 'errForkArmInvalid' }
+      }
+      armNodeIds.add(innerJoin!)
+      const joinOuts = outs.get(innerJoin!) ?? []
+      if (joinOuts.length !== 1) return { error: 'errForkArmInvalid' }
+      return walk(joinOuts[0]!.target, nextSeen)
+    }
+
+    if (s.kind === 'branch') {
+      armNodeIds.add(id)
+      const branchOuts = outs.get(id) ?? []
+      if (branchOuts.length === 0) return { error: 'errBranchNoOuts' }
+      if (branchOuts.length > 2) return { error: 'errBranchTooManyOuts' }
+      if (branchOuts.length === 2) {
+        const thenN = branchOuts.filter((e) => e.sourceHandle === 'then').length
+        const elseN = branchOuts.filter((e) => e.sourceHandle === 'else').length
+        if (thenN !== 1 || elseN !== 1) {
+          return { error: 'errBranchHandlesRequired' }
+        }
+      }
+      let joinId: string | null = null
+      for (const e of branchOuts) {
+        const r = walk(e.target, nextSeen)
+        if ('error' in r) return r
+        if (joinId === null) joinId = r.joinId
+        else if (joinId !== r.joinId) {
+          return { error: 'errForkArmsJoinMismatch' }
+        }
+      }
+      return { joinId: joinId! }
+    }
+
+    if (s.kind !== 'tool' && s.kind !== 'node') {
+      return { error: 'errForkArmInvalid' }
+    }
+    armNodeIds.add(id)
+    const next = outs.get(id) ?? []
     if (next.length !== 1) return { error: 'errForkArmInvalid' }
-    cur = next[0]!.target
+    return walk(next[0]!.target, nextSeen)
   }
-  return { error: 'errForkArmInvalid' }
+
+  const result = walk(startId, new Set())
+  if ('error' in result) return result
+  if (armNodeIds.size === 0) return { error: 'errForkArmEmpty' }
+  return { joinId: result.joinId, armNodeIds }
 }
 
 /**
@@ -414,6 +484,7 @@ export function validateMainPathLocal(
     ins.set(e.target, list)
   }
   const joinOwnerFork = new Map<string, string>()
+  const joinArmNodeIds = new Map<string, Set<string>>()
   for (const id of reachable) {
     const step = byId.get(id)
     if (!step) continue
@@ -426,39 +497,25 @@ export function validateMainPathLocal(
     const outEdges = outs.get(id) ?? []
     if (outEdges.length < 2) return { error: 'errForkTooFewOuts' }
     let sharedJoin: string | null = null
+    const armNodes = new Set<string>()
     for (const edge of outEdges) {
       const arm = walkForkArmLocal(edge.target, byId, outs)
       if ('error' in arm) return { error: arm.error }
       if (sharedJoin === null) sharedJoin = arm.joinId
       else if (sharedJoin !== arm.joinId) return { error: 'errForkArmsJoinMismatch' }
+      for (const nid of arm.armNodeIds) armNodes.add(nid)
     }
     if (sharedJoin) {
       const prev = joinOwnerFork.get(sharedJoin)
       if (prev && prev !== id) return { error: 'errJoinMultipleForks' }
       joinOwnerFork.set(sharedJoin, id)
+      joinArmNodeIds.set(sharedJoin, armNodes)
     }
   }
-  for (const [joinId, forkId] of joinOwnerFork) {
+  for (const [joinId] of joinOwnerFork) {
+    const armNodes = joinArmNodeIds.get(joinId) ?? new Set()
     for (const ie of ins.get(joinId) ?? []) {
-      let cur = ie.source
-      const seen = new Set<string>()
-      let ok = false
-      for (let g = 0; g < 64; g++) {
-        if (seen.has(cur)) break
-        seen.add(cur)
-        if (cur === forkId) {
-          ok = true
-          break
-        }
-        const s = byId.get(cur)
-        if (!s || s.kind === 'branch' || s.kind === 'join' || s.kind === 'start') {
-          break
-        }
-        const preds = ins.get(cur) ?? []
-        if (preds.length !== 1) break
-        cur = preds[0]!.source
-      }
-      if (!ok) return { error: 'errJoinPredNotFromFork' }
+      if (!armNodes.has(ie.source)) return { error: 'errJoinPredNotFromFork' }
     }
   }
   for (const id of reachable) {

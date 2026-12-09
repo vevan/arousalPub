@@ -563,6 +563,8 @@ export async function runAgentLoop(
             }),
           ),
         })
+        // tool 入列后再 settle，避免 fork 摘要插在 tool_calls 与 tool 之间
+        if (opts.settlePending) await opts.settlePending()
         continue
       }
       toolTrace.ok = true
@@ -577,6 +579,7 @@ export async function runAgentLoop(
         tool_call_id: tc.id,
         content: wrapUntrustedToolContent(executed.content),
       })
+      if (opts.settlePending) await opts.settlePending()
     }
 
     // 仅当本步 write 工具真正成功时锁定正文（拒绝/失败的 write 名不锁）

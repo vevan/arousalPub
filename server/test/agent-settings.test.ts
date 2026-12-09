@@ -575,6 +575,21 @@ describe('agent-settings parse/validate', () => {
     )
   })
 
+  it('lenient parse keeps invalid topology for editor storage', () => {
+    const doc = parseAgentGraphDocument(
+      {
+        schemaVersion: 1,
+        root: {
+          nodes: [{ kind: 'start' }, { kind: 'end' }],
+          edges: [],
+        },
+      },
+      { validateSemantics: false },
+    )
+    assert.equal(doc.root.nodes.length, 2)
+    assert.equal(doc.root.edges.length, 0)
+  })
+
   it('rejects template with directed cycle', () => {
     assert.throws(
       () =>

@@ -32,7 +32,8 @@
   - [x] **会话图覆盖** — `conversation.index.agentGraph` 整图覆盖；出站 `loadEffectiveAgentGraph`；会话设置复制/编辑/恢复
   - [~] **§16.9 双列列表** — 已实现但 **不再作为长期中心**（由画布替换）
   - [ ] **G4 收束** — 统一图游标为出站唯一路径；可选 HTTP 试跑 / 去掉线性 runtime 双路径
-  - [ ] **控制原语** — 循环（loop）节点；fork 臂内嵌套（后置）
+  - [ ] **控制原语** — 循环（loop）节点
+  - [x] **fork 臂内嵌套** — 臂为子图（branch / 嵌套 fork·join）；写路径仍在 join→prose 后再 branch
   - [ ] **插件侧（非宿主 G 切片）** — 字段级 patch、大纲/润色等 `nodeTypes`；设置页上游试跑（后置）
 
 > ST 导入 Tab / 世界书 / 聊天记录 / M3 回归已关闭，见下方 **§文档**（2026-06～07 · `[DOC/devNotes/37](37-st-import-settings-tab.md)`）。

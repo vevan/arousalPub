@@ -17,8 +17,9 @@
   },
   "overrides": {
     "sharp": "0.35.5",
-    "minimatch": "11.0.9",
-    "readdir-glob": "4.0.0"
+    "minimatch": "11.0.12",
+    "readdir-glob": "4.0.0",
+    "tar": "8.1.5"
   },
   "scripts": {
     "dev": "node scripts/run-dev.mjs",

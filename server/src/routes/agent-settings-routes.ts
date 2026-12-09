@@ -17,6 +17,7 @@ import {
   parseAgentGraphDocument,
   readAgentGraphDocument,
   sanitizeAgentGraphNodes,
+  validateAgentGraphDocument,
   writeAgentGraphDocument,
 } from '../agent/agent-graph-file.js'
 import { collectAgentNodeCatalog } from '../agent/agent-nodes-catalog.js'
@@ -51,13 +52,16 @@ export function registerAgentSettingsRoutes(app: FastifyInstance): void {
       const phaseByTool = catalogPhaseByTool(tools)
 
       let graph: AgentGraphDocument
-      let graphInvalid: string | undefined
+      let graphInvalidDetail: string | undefined
       try {
-        graph = await readAgentGraphDocument(userId, { phaseByTool })
+        // 宽松读：保留编辑中的无效图原文
+        graph = await readAgentGraphDocument(userId, {
+          phaseByTool,
+          validateSemantics: false,
+        })
       } catch (e) {
         if (e instanceof AgentSettingsValidationError) {
-          graphInvalid = e.message
-          // 坏盘不伪装成可写空图：出站/预览用种子，但 graph 仍带 templates=[] 且标注 invalid
+          // 结构损坏才空图；语义无效不会进这里
           const seed = seedMinimalAgentGraph()
           return {
             settings,
@@ -69,7 +73,7 @@ export function registerAgentSettingsRoutes(app: FastifyInstance): void {
             nodes: nodesCatalog,
             usingDefaultPipeline: true,
             graphInvalid: true,
-            graphInvalidDetail: graphInvalid,
+            graphInvalidDetail: e.message,
             effectiveNodes: seed.nodes,
             effectiveEdges: seed.edges,
             effectivePositions: seed.positions,
@@ -92,19 +96,28 @@ export function registerAgentSettingsRoutes(app: FastifyInstance): void {
         phaseByTool,
         graph.root.edges,
       )
-      const usingMinimalSeed = safeNodes.length === 0
-      const seed = seedMinimalAgentGraph()
-      // 种子仅替换 effective*；落盘投影保留 templates / positions
-      const graphOut: AgentGraphDocument = {
-        ...graph,
-        root: {
-          nodes: usingMinimalSeed ? [] : safeNodes,
-          edges: usingMinimalSeed ? [] : (graph.root.edges ?? []),
-          ...(graph.root.positions
-            ? { positions: graph.root.positions }
-            : {}),
-        },
+      const storedEmpty =
+        graph.root.nodes.length === 0 && !(graph.templates?.length)
+      const semanticsInvalid =
+        graph.root.nodes.length > 0 && safeNodes.length === 0
+      if (semanticsInvalid) {
+        try {
+          validateAgentGraphDocument(
+            graph.root.nodes,
+            phaseByTool,
+            graph.root.edges,
+            graph.templates,
+          )
+        } catch (e) {
+          graphInvalidDetail =
+            e instanceof AgentSettingsValidationError ? e.message : 'graph_invalid'
+        }
+        if (!graphInvalidDetail) graphInvalidDetail = 'graph_invalid'
       }
+      const usingMinimalSeed = storedEmpty || semanticsInvalid
+      const seed = seedMinimalAgentGraph()
+      // graph 始终回传磁盘原文（含无效拓扑），避免编辑器被种子覆盖丢数据
+      const graphOut: AgentGraphDocument = graph
       const effectiveNodes = usingMinimalSeed ? seed.nodes : safeNodes
       const effectiveEdges = usingMinimalSeed
         ? seed.edges
@@ -126,7 +139,10 @@ export function registerAgentSettingsRoutes(app: FastifyInstance): void {
         graph: graphOut,
         tools,
         nodes: nodesCatalog,
-        usingDefaultPipeline: usingMinimalSeed,
+        usingDefaultPipeline: storedEmpty,
+        ...(graphInvalidDetail
+          ? { graphInvalid: true, graphInvalidDetail }
+          : {}),
         effectiveNodes,
         effectiveEdges,
         effectivePositions,
@@ -202,7 +218,10 @@ export function registerAgentSettingsRoutes(app: FastifyInstance): void {
           if (nextRaw.schemaVersion === undefined) {
             nextRaw.schemaVersion = 1
           }
-          nextGraphDoc = parseAgentGraphDocument(nextRaw, { phaseByTool })
+          nextGraphDoc = parseAgentGraphDocument(nextRaw, {
+            phaseByTool,
+            validateSemantics: false,
+          })
         } else {
           // 坏盘且未提供完整 graph：局部 nodes/edges 不允许静默相对空基准
           if (
@@ -239,7 +258,7 @@ export function registerAgentSettingsRoutes(app: FastifyInstance): void {
                   ? { templates: currentGraph.templates }
                   : {}),
             },
-            { phaseByTool },
+            { phaseByTool, validateSemantics: false },
           )
         }
       }

@@ -39,7 +39,8 @@ function cloneMessages(messages: AgentMessage[]): AgentMessage[] {
 }
 
 /**
- * 单臂：合成 start→臂节点→end 小图 + 独立 agent loop。
+ * 单臂：合成 start→臂子图→end 小图（保留臂内边）+ 独立 agent loop。
+ * 指向外层 join 的边改挂到 end；嵌套 fork 递归 runSubAgentArmsParallel。
  */
 export async function runSubAgentArm(opts: {
   arm: SubAgentArmSpec
@@ -61,7 +62,8 @@ export async function runSubAgentArm(opts: {
 }): Promise<SubAgentArmResult> {
   const armId = opts.arm.armId
   const armSteps = opts.arm.steps
-  if (armSteps.length === 0) {
+  const entryId = opts.arm.entryId.trim()
+  if (armSteps.length === 0 || !entryId) {
     return {
       armId,
       ok: false,
@@ -73,74 +75,196 @@ export async function runSubAgentArm(opts: {
     }
   }
 
+  const armIds = new Set(armSteps.map((s) => agentStepNodeId(s)))
+  if (!armIds.has(entryId)) {
+    return {
+      armId,
+      ok: false,
+      content: '',
+      stepsUsed: 0,
+      errorCode: 'fork_arm_invalid',
+      errorDetail: 'entry_not_in_arm',
+      toolSummaries: [],
+      auditSteps: [],
+    }
+  }
+
   const miniSteps: AgentPipelineStepConfig[] = [
     { kind: 'start' },
     ...armSteps,
     { kind: 'end' },
   ]
-  const miniEdges = []
-  const ids = miniSteps.map((s) => agentStepNodeId(s))
-  for (let i = 0; i < ids.length - 1; i++) {
+  const miniEdges: {
+    id: string
+    source: string
+    target: string
+    sourceHandle?: string | null
+    targetHandle?: string | null
+  }[] = [
+    {
+      id: `e-arm-start-${armId}`,
+      source: 'start',
+      target: entryId,
+    },
+  ]
+  for (const e of opts.arm.edges) {
+    const target = armIds.has(e.target) ? e.target : 'end'
     miniEdges.push({
-      id: `e-arm-${i}`,
-      source: ids[i]!,
-      target: ids[i + 1]!,
+      id: e.id,
+      source: e.source,
+      target,
+      sourceHandle: e.sourceHandle,
+      targetHandle: e.targetHandle,
     })
   }
 
-  const runtime = createAgentGraphRuntime({
+  const maxSteps = clampAgentMaxSteps(opts.maxSteps)
+  const nestedToolSummaries: SubAgentArmToolSummary[] = []
+  const nestedAuditSteps: import('./types.js').AgentLoopStepTrace[] = []
+  let nestedStepsUsed = 0
+  const pendingJoinMessages: string[] = []
+
+  const absorbNestedForkResults = (
+    results: SubAgentArmResult[],
+  ): void => {
+    for (const r of results) {
+      nestedStepsUsed += r.stepsUsed
+      for (const s of r.auditSteps) {
+        nestedAuditSteps.push({
+          ...s,
+          // 前缀保留更深作用域（arm0/arm1），勿打扁成仅一层
+          armId: `${armId}/${s.armId ?? r.armId}`,
+          tools: s.tools?.map((t) => ({ ...t })),
+        })
+      }
+      for (const t of r.toolSummaries) {
+        nestedToolSummaries.push(t)
+      }
+    }
+  }
+
+  const drainNestedForks = (): void => {
+    const forkResults = runtime.drainForkJoinResults()
+    if (!forkResults?.length) return
+    absorbNestedForkResults(forkResults)
+    if (!runtime.settleFault?.()) {
+      pendingJoinMessages.push(
+        formatForkJoinArmResultsUserMessage(
+          forkResults.map((r) => ({
+            ...r,
+            armId: `${armId}/${r.armId}`,
+          })),
+        ),
+      )
+    }
+  }
+
+  const flushJoinMessages = (msgs: AgentMessage[]): void => {
+    while (pendingJoinMessages.length) {
+      const content = pendingJoinMessages.shift()!
+      msgs.push({ role: 'user', content })
+    }
+  }
+
+  const nestedOnProgress = opts.onProgress
+    ? (ev: AgentLoopProgressEvent & { armId: string }) => {
+        opts.onProgress!({ ...ev, armId: `${armId}/${ev.armId}` })
+      }
+    : undefined
+
+  /** 臂内消息活引用：嵌套 fork 须看到本臂已跑出的 tool 结果 */
+  const liveMessagesRef: { current: AgentMessage[] } = {
+    current: cloneMessages(opts.baseMessages),
+  }
+
+  let runtime!: ReturnType<typeof createAgentGraphRuntime>
+  runtime = createAgentGraphRuntime({
     steps: miniSteps,
     edges: miniEdges,
     toolDefinitions: opts.toolDefinitions,
     toolMeta: opts.toolMeta,
     runNode: opts.runNode,
+    parentMaxSteps: maxSteps,
+    runParallelArms: async (spec) =>
+      runSubAgentArmsParallel({
+        arms: spec.arms,
+        maxStepsPerArm: spec.maxStepsPerArm,
+        parentStepsRemaining: runtime.parentStepsRemaining(),
+        signal: opts.signal,
+        toolDefinitions: opts.toolDefinitions,
+        toolMeta: opts.toolMeta,
+        complete: opts.complete,
+        executeTool: opts.executeTool,
+        runNode: opts.runNode,
+        baseMessages: liveMessagesRef.current,
+        onProgress: nestedOnProgress,
+      }),
   })
 
   await runtime.settlePending()
+  drainNestedForks()
   const settleFault0 = runtime.settleFault?.()
   if (settleFault0) {
     return {
       armId,
       ok: false,
       content: '',
-      stepsUsed: 0,
+      stepsUsed: nestedStepsUsed,
       errorCode: 'graph_settle_stuck',
       errorDetail: settleFault0,
-      toolSummaries: [],
-      auditSteps: [],
+      toolSummaries: nestedToolSummaries,
+      auditSteps: nestedAuditSteps,
     }
   }
 
-  // 纯 node 臂：settle 后可能已到 end，无需再调模型
+  // 纯 node / branch→end / 嵌套 fork 已跑完：settle 后可能已到 end
   if (runtime.currentStage().id === 'end') {
     return {
       armId,
       ok: true,
       content: '',
-      stepsUsed: 0,
-      toolSummaries: [],
-      auditSteps: [],
+      stepsUsed: nestedStepsUsed,
+      toolSummaries: nestedToolSummaries,
+      auditSteps: nestedAuditSteps,
     }
   }
 
-  const messages = cloneMessages(opts.baseMessages)
+  if (runtime.isSharedBudgetExhausted()) {
+    return {
+      armId,
+      ok: false,
+      content: '',
+      stepsUsed: nestedStepsUsed,
+      errorCode: 'fork_quota_exhausted',
+      errorDetail: 'nested_fork_exhausted_arm_budget',
+      toolSummaries: nestedToolSummaries,
+      auditSteps: nestedAuditSteps,
+    }
+  }
+
+  const messages = cloneMessages(liveMessagesRef.current)
   messages.push({
     role: 'user',
     content:
-      `[Sub-agent arm ${armId}] Complete this arm only. ` +
+      `[Sub-agent ${armId}] Complete this arm only. ` +
       'Call ONLY tools currently offered by the host. ' +
       'When the pipeline reaches Done, stop—do not invent sibling-arm tools.',
   })
+  flushJoinMessages(messages)
+  liveMessagesRef.current = messages
 
-  const maxSteps = clampAgentMaxSteps(opts.maxSteps)
   let stepsUsed = 0
+  const loopMaxSteps = clampAgentMaxSteps(
+    Math.max(1, runtime.parentStepsRemaining()),
+  )
 
   const result = await runAgentLoop({
     messages,
     tools: opts.toolDefinitions,
-    maxSteps,
+    maxSteps: loopMaxSteps,
     signal: opts.signal,
     complete: opts.complete,
+    isBudgetExhausted: () => runtime.isSharedBudgetExhausted(),
     executeTool: opts.executeTool
       ? async (name, argsJson, signal) => {
           const gate = runtime.assertCallAllowed(name)
@@ -154,7 +278,7 @@ export async function runSubAgentArm(opts: {
           const out = await opts.executeTool!(name, argsJson, signal)
           if (out.ok) runtime.onToolSuccess(name)
           else runtime.onToolFailure(name, out.code)
-          await runtime.settlePending()
+          // settle 由 agent-loop 在 tool result 入列后调用
           return out
         }
       : undefined,
@@ -162,12 +286,16 @@ export async function runSubAgentArm(opts: {
     resolveToolChoice: () => runtime.toolChoice(),
     settlePending: async () => {
       await runtime.settlePending()
+      drainNestedForks()
+      flushJoinMessages(liveMessagesRef.current)
     },
     pipelineFault: () => runtime.settleFault?.() ?? null,
     missingStageRequired: () => runtime.missingRequired(),
     isPipelineComplete: () =>
       runtime.currentStage().id === 'end' && !runtime.settleFault?.(),
     prepareStepMessages: ({ messages: msgs }) => {
+      // 绑到 loop 工作副本（runAgentLoop 会 clone 入参）
+      liveMessagesRef.current = msgs
       const fault = runtime.settleFault?.()
       if (fault) {
         msgs.push({
@@ -176,26 +304,31 @@ export async function runSubAgentArm(opts: {
         })
         return
       }
+      flushJoinMessages(msgs)
       const instruction = runtime.consumeStageEnterInstruction()
       if (!instruction) return
       msgs.push({ role: 'user', content: instruction })
     },
     onProgress: (ev) => {
-      if (ev.type === 'step_start') stepsUsed = Math.max(stepsUsed, ev.stepIndex + 1)
+      if (ev.type === 'step_start') {
+        stepsUsed = Math.max(stepsUsed, ev.stepIndex + 1)
+        runtime.noteParentStepConsumed(1)
+      }
       if (ev.type === 'prose_committed') runtime.onProseCommitted()
       opts.onProgress?.({ ...ev, armId })
     },
   })
 
-  const toolSummaries: SubAgentArmToolSummary[] = []
-  const auditSteps: import('./types.js').AgentLoopStepTrace[] = result.steps.map(
-    (s) => ({
+  const toolSummaries: SubAgentArmToolSummary[] = [...nestedToolSummaries]
+  const auditSteps: import('./types.js').AgentLoopStepTrace[] = [
+    ...nestedAuditSteps,
+    ...result.steps.map((s) => ({
       ...s,
       armId,
       tools: s.tools?.map((t) => ({ ...t })),
-    }),
-  )
-  for (const step of auditSteps) {
+    })),
+  ]
+  for (const step of result.steps) {
     for (const t of step.tools ?? []) {
       const name = t.name?.trim()
       if (!name) continue
@@ -207,12 +340,14 @@ export async function runSubAgentArm(opts: {
     }
   }
 
+  const totalSteps = nestedStepsUsed + Math.max(stepsUsed, result.steps.length)
+
   if (!result.ok) {
     return {
       armId,
       ok: false,
       content: result.content,
-      stepsUsed: Math.max(stepsUsed, result.steps.length),
+      stepsUsed: totalSteps,
       errorCode: result.errorCode ?? result.stopReason,
       errorDetail: result.errorDetail,
       toolSummaries,
@@ -224,7 +359,7 @@ export async function runSubAgentArm(opts: {
     armId,
     ok: true,
     content: result.content,
-    stepsUsed: Math.max(stepsUsed, result.steps.length),
+    stepsUsed: totalSteps,
     toolSummaries,
     auditSteps,
   }
@@ -353,7 +488,7 @@ export type SubAgentArmRunExecuteTool = (
   { ok: true; content: string } | { ok: false; code: string; detail?: string }
 >
 
-/** 汇合后注入父 messages 的摘要（opaque arm id，无产品特化） */
+/** 汇合后注入父 messages 的摘要（短 opaque arm id，无产品特化） */
 export function formatForkJoinArmResultsUserMessage(
   results: SubAgentArmResult[],
 ): string {
@@ -361,7 +496,7 @@ export function formatForkJoinArmResultsUserMessage(
     '[Fork/join] Parallel sub-agent arms finished. Use these results; do not re-call arm tools unless the host offers them again.',
   ]
   for (const r of results) {
-    lines.push(`--- arm ${r.armId} ---`)
+    lines.push(`--- ${r.armId} ---`)
     if (r.toolSummaries.length === 0) {
       lines.push('(no tool results)')
     } else {

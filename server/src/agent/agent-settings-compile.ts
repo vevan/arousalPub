@@ -72,15 +72,14 @@ export function compileAgentPipelinePolicyFromSteps(
   const metaByName = new Map(
     toolMeta.map((t) => [t.name.trim(), t] as const),
   )
-  const graph =
-    steps.length === 0
-      ? seedMinimalAgentGraph()
-      : { steps, edges: edges ?? [] }
+  const seed = steps.length === 0 ? seedMinimalAgentGraph() : null
+  const graphNodes = seed ? seed.nodes : steps
+  const graphEdges = seed ? seed.edges : (edges ?? [])
   // 含 branch/node：不能线性 walk；预览单 stage（互斥臂不编成顺序步骤）
-  if (needsAgentGraphRuntime(graph.steps, graph.edges)) {
-    return buildGraphPolicyPreview(graph.steps, graph.edges)
+  if (needsAgentGraphRuntime(graphNodes, graphEdges)) {
+    return buildGraphPolicyPreview(graphNodes, graphEdges)
   }
-  const runnable = mainPathRunnableSteps(graph.steps, graph.edges)
+  const runnable = mainPathRunnableSteps(graphNodes, graphEdges)
   const total = runnable.length
   const proseIdx = runnable.findIndex((s) => s.kind === 'prose')
   const stages: PipelineStage[] = runnable.map((step, i) => {

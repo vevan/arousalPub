@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useConnectionStore } from '@/stores/connection'
+import { modelIdMatchesFilter } from '@/utils/model-id-filter'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -55,9 +56,9 @@ const canFetchModels = computed(() => {
 })
 
 const filteredModels = computed(() => {
-  const q = modelFilter.value.trim().toLowerCase()
-  if (!q) return modelsList.value
-  return modelsList.value.filter((id) => id.toLowerCase().includes(q))
+  const q = modelFilter.value
+  if (!q.trim()) return modelsList.value
+  return modelsList.value.filter((id) => modelIdMatchesFilter(id, q))
 })
 
 const filterSummary = computed(() => {

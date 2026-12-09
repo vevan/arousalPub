@@ -1,6 +1,6 @@
 # 53 · Agent Runtime / Tools / 节点图 — 实施计划
 
-> **状态**：**阶段 1–2 + §17 G0–G3/G5/G6 + 会话图覆盖已落地** · 图游标出站 · `agent-graph.json` + 会话 `agentGraph` · **下一刀：loop → G4** · 线性 pipeline **非**长期中心 · 编辑器 `@xyflow/vue` · 剩余清单 **§17.12**
+> **状态**：**阶段 1–2 + §17 G0–G3/G5/G6 + 会话图覆盖 + fork 臂嵌套 + GraphDocument 导出/导入已落地** · 全局模式总闸已强制 · 图游标出站 · `agent-graph.json` + 会话 `agentGraph` · **下一刀：loop → G4** · 产品用语统一「流水线」 · 编辑器 `@xyflow/vue` · 剩余清单 **§17.12**
 
 
 
@@ -16,7 +16,7 @@
 | 插件 `runTool` | manifest `tools[]` + 模块 `runTool`；与 `runPluginAction` 分立；沙箱 hook 已挂 |
 | 聚合 / dispatch | `collectAgentToolDefinitions` + `dispatchAgentToolCall`；Agent chat 自动出站 |
 | 示例插件 | `notes`：仅人机 serverActions（不对 Agent 暴露 tools） |
-| UI | 本对话设置 → 绑定：**Agent 模式**开关 |
+| UI | 本对话设置 → **Agent** Tab（模式 + 流水线覆盖）；全局设置 → **Agent**（显示之后、对话历史之前） |
 | 单测 | `agent-*.test.ts` + `chat-agent-run` → **16** 全绿 |
 
 ```bash
@@ -394,7 +394,7 @@ execute(graph, ctx):
 | 子阶段 | 内容 |
 |--------|------|
 | **设置页线性编排** | **§16.9 草案**：全局 Agent Tab · 双列可用/激活工具 · 正文固定节点 · 拖曳顺序 · 单步 `maxCalls`/限制（编译为 `AgentPipelinePolicy`） |
-| 3a | JSON 导入/导出 + 只读拓扑列表 + 校验错误展示 |
+| 3a | JSON 导入/导出 + 只读拓扑列表 + 校验错误展示（✅ 设置页客户端导出/导入 GraphDocument；校验错误已有） |
 | 3b | 简单编辑：加节点、选 type、连边、改 params（非画布） |
 | 3c | 可视化画布（后置；可独立排期） |
 
@@ -683,6 +683,10 @@ flowchart LR
 | 2026-11-30 | G3：`templates[]` + composite 展开；下钻编辑层；勾选 §17.7 / §17.12 / `04-TODO` |
 | 2026-11-30 | G1：拆分 `agent-graph.json`（`root.nodes`）；settings 瘦身；零兼容旧 steps 袋 |
 | 2026-11-30 | 会话图覆盖：`index.agentGraph` + `resolveEffectiveAgentGraph`；出站接线；会话 UI |
+| 2026-12-09 | fork 臂内嵌套：臂为子图（branch / 嵌套 fork·join）；唯一出口共享 join；写路径仍须 join→prose 后再 branch |
+| 2026-12-09 | 全局 `agentMode` 总闸强制：`resolveEffectiveAgentMode` 在全局 off 时会话无法强开；chat / host-api 出站传 `userId` |
+| 2026-12-09 | GraphDocument 客户端导出/导入（信封 `arousal-agent-graph` + 裸 json）；导入/重置丢弃下钻编辑态 |
+| 2026-12-09 | 会话设置独立 Agent Tab；产品用语「编排图」→「流水线」；全局导航 Agent 置于显示与对话历史之间 |
 | 2026-11-24 | §16.9：定案 — 会话覆盖全局、非多预设单文档、模式开关实时切换 |
 
 ---
@@ -818,13 +822,13 @@ flowchart LR
 
 | 入口 | 职责 |
 |------|------|
-| **全局设置页 Tab「Agent」** | 用户级默认：模式开关 + 唯一流水线编排（可用/激活双列） |
-| **会话设置** | **可覆盖全局**：本会话的模式开关 +（可选）流水线稀疏覆盖；未覆盖字段继承全局 |
-| 现状迁移 | 对话绑定 Tab 现有 Agent 开关并入会话 Agent 区；全局与会话各一处开关，**禁止**第三真相源 |
+| **全局设置页 Tab「Agent」** | 用户级默认：模式总闸 + 流水线画布（导出/导入）；导航在「显示」之后、「对话历史」之前 |
+| **会话设置 → Agent Tab** | **可覆盖全局**：本会话模式开关 + 流水线整图覆盖（复制/编辑/恢复）；未覆盖继承全局 |
+| 现状 | 绑定 Tab 已迁出 Agent；全局与会话各一处开关 + 各一份图真相源（会话 `agentGraph` ∪ 全局 `agent-graph.json`），**禁止**第三真相源 |
 
 **已定案规则**
 
-1. **会话可覆盖全局**（对齐其它会话稀疏配置习惯）；解析顺序：会话显式字段 → 否则全局。  
+1. **会话可覆盖全局**（对齐其它会话稀疏配置习惯）；模式总闸：全局 `off` 一律不跑 Agent；全局 `on` 时解析顺序为会话显式字段 → 否则继承全局。  
 2. **非多预设**：不做 `presets[]` / `activePresetId`；全局 **单文档**（如 `agent-settings.json`），会话侧稀疏覆盖同一形状。  
 3. **开关实时切模式**：拨动即 PATCH 落盘；**下一句发送**即走对应路径（Agent loop vs 原始单次补全），无需「应用/保存编排」才生效模式。编排字段可另防抖保存，但模式开关本身 **即时**。
 
@@ -834,7 +838,7 @@ flowchart LR
 2. **Agent 模式开关**（`off` / `on`；文案沿用 `chat.convSettings.agentMode*`，抽到 `settings.agent.*`）  
 3. 短说明：开启后关闭自动 lore/memory/knowledge 注入，改走工具逐步流水线；关闭则恢复原始单次补全。
 
-开关为 **总闸**：关 = 下方编排仍可编辑，出站不走 Agent；开 = 用当前生效流水线（会话覆盖 ∪ 全局）编译 policy。
+开关为 **总闸**：关 = 下方流水线仍可编辑，出站不走 Agent；开 = 用当前生效流水线（会话覆盖 ∪ 全局）编译 policy。
 #### 16.9.2 布局（双列 · 简易节点图）
 
 ```
@@ -893,7 +897,7 @@ flowchart LR
 | 右侧有序工具 + 正文 | `AgentPipelinePolicy.stages[]`（§16.8） |
 | 全局（单文档） | `data/{userId}/agent-settings.json`（名可微调）：`agentMode` + 流水线 stages；**禁止** `presets[]`；**新建用户**才 seed，遵从 seed 规则 |
 | 会话覆盖 | 会话 `index` 稀疏：`agentMode?` + 可选流水线覆盖字段；缺省继承全局；与今日 `agentMode` 字段对齐演进 |
-| 生效解析 | `effectiveAgentMode` / `effectivePipeline` = 会话覆盖 ∪ 全局；出站前一次解析 |
+| 生效解析 | `effectiveAgentMode`：全局 `off` 为总闸（会话无法强开）；全局 `on` 时会话可覆盖 on/off，否则继承。流水线仍为会话覆盖 ∪ 全局 |
 | 出站 | `agentMode=on` → 用生效流水线（无编排则 `buildDefaultAgentPipelinePolicy`）；`off` → 原始单次补全 |
 
 **禁止**：设置页写死某插件工具名；目录来自 `collectAgentToolDefinitions`（或 manage API 等价投影）。  
@@ -1152,7 +1156,10 @@ start ──▶ prose ──▶ end
 | **P2** | join 策略扩展 | 非仅 `wait: all`；optional 前驱 |
 | **P2 · 插件** | 字段级 patch | 如迹录字段级 merge（插件 tool，非宿主算法） |
 | **P2 · 插件** | 大纲 / 润色节点 | 插件 `nodeTypes` |
+| **P2 ✅** | GraphDocument 导出/导入 | 设置页客户端 JSON（信封 `arousal-agent-graph` + 裸 `agent-graph.json`）；确认后整图替换并落盘；导入/重置关闭下钻 |
+| **P2 ✅** | 全局模式总闸强制 | `resolveEffectiveAgentMode`：全局 off → 出站一律 off（会话 on 无效）；chat-routes / host-api 带 `userId` |
+| **P2 ✅** | 会话 Agent Tab + 用语 | 本对话设置独立 Agent Tab；UI「流水线」对齐全局；导航排序显示→Agent→对话历史 |
 | **后置** | 自由派活改图、历史回放 tool 消息、设置页真实上游试跑、群聊每 speaker 绑图 | 见 §10.3 / §17.8 |
 
-**已勾选（勿再当缺口）**：G0、G1（`agent-graph.json`）、G2/G2b–G2d、G3、G5、G6、会话图覆盖、fork 臂内嵌套、阶段 1–2 loop/tools/相位。
+**已勾选（勿再当缺口）**：G0、G1（`agent-graph.json`）、G2/G2b–G2d、G3、G5、G6、会话图覆盖、fork 臂内嵌套、GraphDocument 导出/导入、全局模式总闸强制、会话 Agent Tab、阶段 1–2 loop/tools/相位。
 

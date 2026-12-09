@@ -16,6 +16,12 @@ import {
   validateMainPathLocal,
   validateTemplateLocal,
 } from '@/utils/agent-flow-graph'
+import {
+  buildAgentGraphExport,
+  downloadAgentGraphExport,
+  parseAgentGraphImport,
+  type ParsedAgentGraphImport,
+} from '@/utils/agent-graph-io'
 import { readPluginLocaleMessage } from '@/utils/plugin-locale-text'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, toRaw, watch } from 'vue'
@@ -55,6 +61,9 @@ const drillCanvasRef = ref<{
 } | null>(null)
 const graphEditorOpen = ref(false)
 const resetConfirmOpen = ref(false)
+const importConfirmOpen = ref(false)
+const importFileInputRef = ref<HTMLInputElement | null>(null)
+const pendingImport = ref<ParsedAgentGraphImport | null>(null)
 const editOpen = ref(false)
 const editIndex = ref<number | null>(null)
 const editDraft = ref<AgentPipelineStepConfig | null>(null)
@@ -199,6 +208,100 @@ function requestResetDefault() {
 function confirmResetDefault() {
   resetConfirmOpen.value = false
   resetToDefaultPipeline()
+}
+
+function exportGraph() {
+  const envelope = buildAgentGraphExport({
+    nodes: localSteps.value,
+    edges: localEdges.value,
+    positions: localPositions.value,
+    templates: localTemplates.value,
+  })
+  const stamp = new Date().toISOString().slice(0, 10)
+  downloadAgentGraphExport(envelope, `agent-graph-${stamp}.json`)
+}
+
+function requestImportGraph() {
+  if (saving.value || loading.value) return
+  importFileInputRef.value?.click()
+}
+
+async function onImportGraphFileChange(ev: Event) {
+  const input = ev.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  let text: string
+  try {
+    text = await file.text()
+  } catch {
+    errorText.value = t('settings.agent.errImportRead')
+    return
+  }
+  let raw: unknown
+  try {
+    raw = JSON.parse(text) as unknown
+  } catch {
+    errorText.value = t('settings.agent.errImportInvalid')
+    return
+  }
+  try {
+    pendingImport.value = parseAgentGraphImport(raw)
+    importConfirmOpen.value = true
+    errorText.value = ''
+  } catch (e) {
+    const code = e instanceof Error ? e.message : ''
+    if (code === 'agent_graph_import_schema') {
+      errorText.value = t('settings.agent.errImportSchema')
+    } else {
+      errorText.value = t('settings.agent.errImportInvalid')
+    }
+    pendingImport.value = null
+  }
+}
+
+function cancelImportGraph() {
+  importConfirmOpen.value = false
+  pendingImport.value = null
+}
+
+/** 整图替换前丢弃下钻/节点编辑态，避免旧子图 dirty 写回覆盖导入结果 */
+function discardTransientEditors() {
+  drillOpen.value = false
+  drillTemplateId.value = null
+  drillDirty.value = false
+  drillSteps.value = []
+  drillEdges.value = []
+  drillPositions.value = {}
+  drillTitle.value = ''
+  drillError.value = ''
+  editOpen.value = false
+  editIndex.value = null
+  editDraft.value = null
+  editError.value = ''
+  editUnlimited.value = false
+}
+
+function confirmImportGraph() {
+  const parsed = pendingImport.value
+  importConfirmOpen.value = false
+  pendingImport.value = null
+  if (!parsed) return
+  discardTransientEditors()
+  const steps = cloneSteps(parsed.root.nodes)
+  const edges = JSON.parse(
+    JSON.stringify(parsed.root.edges ?? []),
+  ) as AgentFlowEdgeConfig[]
+  const positions = JSON.parse(
+    JSON.stringify(parsed.root.positions ?? {}),
+  ) as AgentFlowPositions
+  const templates = cloneTemplates(parsed.templates)
+  localSteps.value = steps
+  localEdges.value = edges
+  localPositions.value = positions
+  localTemplates.value = templates
+  stepsDirty.value = true
+  void persistGraph({ steps, edges, positions, templates })
 }
 
 watch([effectiveSteps, settings, graph], () => {
@@ -1002,6 +1105,7 @@ function saveEdit() {
 
 function resetToDefaultPipeline() {
   // 落盘空文档 → GET 用最小种子 + usingDefault；禁止写回旧多工具链
+  discardTransientEditors()
   stepsDirty.value = true
   void persistGraph({
     steps: [],
@@ -1058,11 +1162,27 @@ function resetToDefaultPipeline() {
     <v-progress-linear v-if="loading" indeterminate class="mb-3" />
 
     <v-card variant="outlined" class="pa-3">
-      <div class="d-flex align-center mb-2">
+      <div class="d-flex align-center mb-2 flex-wrap ga-2">
         <div class="text-subtitle-2">
           {{ $t('settings.agent.activePipeline') }}
         </div>
         <v-spacer />
+        <v-btn
+          size="small"
+          variant="text"
+          :disabled="loading || saving"
+          @click="exportGraph"
+        >
+          {{ $t('settings.agent.exportGraph') }}
+        </v-btn>
+        <v-btn
+          size="small"
+          variant="text"
+          :disabled="loading || saving"
+          @click="requestImportGraph"
+        >
+          {{ $t('settings.agent.importGraph') }}
+        </v-btn>
         <v-btn
           size="small"
           color="primary"
@@ -1076,13 +1196,19 @@ function resetToDefaultPipeline() {
           size="small"
           variant="outlined"
           color="error"
-          class="ms-4"
           :disabled="saving || (usingDefaultPipeline && !stepsDirty)"
           @click="requestResetDefault"
         >
           {{ $t('settings.agent.resetDefault') }}
         </v-btn>
       </div>
+      <input
+        ref="importFileInputRef"
+        type="file"
+        accept="application/json,.json"
+        class="agent-settings__file-input"
+        @change="onImportGraphFileChange"
+      />
       <p class="text-caption text-medium-emphasis mb-2">
         {{ $t('settings.agent.pipelineHint') }}
       </p>
@@ -1129,6 +1255,23 @@ function resetToDefaultPipeline() {
             @click="editCanvasRef?.chainByVerticalOrder()"
           >
             {{ $t('settings.agent.chainByOrder') }}
+          </v-btn>
+          <v-btn
+            size="small"
+            variant="text"
+            class="ms-2"
+            :disabled="saving"
+            @click="exportGraph"
+          >
+            {{ $t('settings.agent.exportGraph') }}
+          </v-btn>
+          <v-btn
+            size="small"
+            variant="text"
+            :disabled="saving"
+            @click="requestImportGraph"
+          >
+            {{ $t('settings.agent.importGraph') }}
           </v-btn>
           <v-btn
             size="small"
@@ -1434,6 +1577,33 @@ function resetToDefaultPipeline() {
           </v-btn>
           <v-btn color="error" variant="flat" @click="confirmResetDefault">
             {{ $t('settings.agent.resetDefaultConfirm') }}
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog
+      :model-value="importConfirmOpen"
+      max-width="28rem"
+      @update:model-value="(v) => !v && cancelImportGraph()"
+    >
+      <v-card>
+        <v-card-title>{{ $t('settings.agent.importGraphConfirmTitle') }}</v-card-title>
+        <v-card-text>
+          {{
+            $t('settings.agent.importGraphConfirmBody', {
+              nodes: pendingImport?.root.nodes.length ?? 0,
+              templates: pendingImport?.templates.length ?? 0,
+            })
+          }}
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="cancelImportGraph">
+            {{ $t('settings.agent.cancel') }}
+          </v-btn>
+          <v-btn color="primary" variant="flat" @click="confirmImportGraph">
+            {{ $t('settings.agent.importGraphConfirm') }}
           </v-btn>
         </v-card-actions>
       </v-card>
@@ -1942,6 +2112,9 @@ function resetToDefaultPipeline() {
 </template>
 
 <style scoped>
+.agent-settings__file-input {
+  display: none;
+}
 .agent-graph-dialog {
   width: 100%;
   height: 100%;

@@ -29,11 +29,14 @@
   - [x] **G6** — fork/join 完整并行子 agent loop；扇出工具轨迹进 Agent 审计（`armId`）
   - [x] **G3** — `templates[]` + `kind:composite`；下钻第二 Vue Flow；样例导入；运行时展开子图
   - [x] **G1** — 独立 `agent-graph.json`（`root.nodes`）；`agent-settings.json` 仅 `agentMode`；零兼容旧 steps 袋
+  - [x] **GraphDocument 导出/导入** — 设置页 JSON 导出信封 + 导入整图替换（含 templates）；导入/重置丢弃下钻态
   - [x] **会话图覆盖** — `conversation.index.agentGraph` 整图覆盖；出站 `loadEffectiveAgentGraph`；会话设置复制/编辑/恢复
+  - [x] **全局模式总闸强制** — 全局 `agentMode=off` 时会话无法强开；出站 `loadEffectiveAgentMode(…, userId)`
+  - [x] **会话 Agent Tab + 用语** — 本对话设置独立 Agent Tab；「编排图」→「流水线」；全局导航显示→Agent→对话历史
   - [~] **§16.9 双列列表** — 已实现但 **不再作为长期中心**（由画布替换）
   - [ ] **G4 收束** — 统一图游标为出站唯一路径；可选 HTTP 试跑 / 去掉线性 runtime 双路径
   - [ ] **控制原语** — 循环（loop）节点
-  - [x] **fork 臂内嵌套** — 臂为子图（branch / 嵌套 fork·join）；写路径仍在 join→prose 后再 branch
+  - [x] **fork 臂内嵌套** — 臂为子图（branch / 嵌套 fork·join）；写路径仍在 join→prose 后再 branch（2026-12-09）
   - [ ] **插件侧（非宿主 G 切片）** — 字段级 patch、大纲/润色等 `nodeTypes`；设置页上游试跑（后置）
 
 > ST 导入 Tab / 世界书 / 聊天记录 / M3 回归已关闭，见下方 **§文档**（2026-06～07 · `[DOC/devNotes/37](37-st-import-settings-tab.md)`）。

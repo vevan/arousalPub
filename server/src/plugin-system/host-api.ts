@@ -196,7 +196,8 @@ export function createPluginServerHostApi(
       if (!cid) return 'off'
       const idx = await readConversationIndex(cid)
       const { loadEffectiveAgentMode } = await import('../agent/agent-effective.js')
-      const effective = await loadEffectiveAgentMode(idx)
+      const { getCurrentUserId } = await import('../user-context.js')
+      const effective = await loadEffectiveAgentMode(idx, getCurrentUserId())
       return effective.mode
     },
     async readConversationTurnsTail(conversationId, limit = 80) {

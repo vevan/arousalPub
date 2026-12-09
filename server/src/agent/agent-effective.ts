@@ -36,18 +36,25 @@ export function conversationHasAgentGraphOverride(
   return Object.prototype.hasOwnProperty.call(index, 'agentGraph')
 }
 
+/**
+ * 全局为总闸（DOC/53 §16.9）：`off` 时出站一律不走 Agent，会话无法强行打开。
+ * 全局 `on` 时：会话显式 on/off 覆盖；无覆盖则继承全局 on。
+ */
 export function resolveEffectiveAgentMode(
   conversationIndex: { agentMode?: unknown } | null | undefined,
   globalMode: AgentMode,
 ): { mode: AgentMode; source: AgentModeSource } {
+  if (globalMode !== 'on') {
+    return { mode: 'off', source: 'global' }
+  }
   if (conversationHasAgentModeOverride(conversationIndex)) {
     const raw = conversationIndex!.agentMode
     if (raw === null || raw === undefined) {
-      return { mode: globalMode, source: 'global' }
+      return { mode: 'on', source: 'global' }
     }
     return { mode: normalizeAgentMode(raw), source: 'session' }
   }
-  return { mode: globalMode, source: 'global' }
+  return { mode: 'on', source: 'global' }
 }
 
 export async function loadEffectiveAgentMode(

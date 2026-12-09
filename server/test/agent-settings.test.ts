@@ -632,14 +632,29 @@ describe('agent-settings parse/validate', () => {
 })
 
 describe('effective agent mode', () => {
-  it('session override wins', () => {
+  it('global off is master: session on cannot enable agent', () => {
     const r = resolveEffectiveAgentMode({ agentMode: 'on' }, 'off')
+    assert.deepEqual(r, { mode: 'off', source: 'global' })
+  })
+
+  it('session off wins when global on', () => {
+    const r = resolveEffectiveAgentMode({ agentMode: 'off' }, 'on')
+    assert.deepEqual(r, { mode: 'off', source: 'session' })
+  })
+
+  it('session on wins when global on', () => {
+    const r = resolveEffectiveAgentMode({ agentMode: 'on' }, 'on')
     assert.deepEqual(r, { mode: 'on', source: 'session' })
   })
 
   it('inherits global when no session field', () => {
     const r = resolveEffectiveAgentMode({}, 'on')
     assert.deepEqual(r, { mode: 'on', source: 'global' })
+  })
+
+  it('inherits global off when no session field', () => {
+    const r = resolveEffectiveAgentMode({}, 'off')
+    assert.deepEqual(r, { mode: 'off', source: 'global' })
   })
 
   it('empty steps compile to minimal seed (prose only)', () => {

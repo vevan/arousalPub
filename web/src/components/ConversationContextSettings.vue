@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AgentTab from '@/components/conversation-settings/AgentTab.vue'
 import BindingsTab from '@/components/conversation-settings/BindingsTab.vue'
 import ConversationAgentGraphDialog from '@/components/conversation-settings/ConversationAgentGraphDialog.vue'
 import LorebookTab from '@/components/conversation-settings/LorebookTab.vue'
@@ -274,13 +275,17 @@ watch(
               :background-image-file-id="backgroundImageFileId"
               :bgm-file-id="bgmFileId"
               :initial-user-name="props.initialUserName"
+              @background-image-file-id="onBackgroundImageFileId"
+              @bgm-file-id="onBgmFileId"
+            />
+
+            <AgentTab
+              v-show="activeSection === 'agent'"
               :agent-mode-on="agentModeOn"
               :agent-mode-overridden="agentModeOverridden"
               :saving-agent-mode="savingAgentMode"
               :agent-graph-overridden="agentGraphOverridden"
               :saving-agent-graph="savingAgentGraph"
-              @background-image-file-id="onBackgroundImageFileId"
-              @bgm-file-id="onBgmFileId"
               @agent-mode="onAgentModeToggle"
               @agent-mode-restore-global="onAgentModeRestoreGlobal"
               @agent-graph-customize="onAgentGraphCustomize"

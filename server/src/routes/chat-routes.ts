@@ -1997,7 +1997,10 @@ export function registerChatRoutes(app: FastifyInstance): void {
       null
     if (convId) {
       idxForAgent = await readConversationIndex(convId)
-      const effective = await loadEffectiveAgentMode(idxForAgent)
+      const effective = await loadEffectiveAgentMode(
+        idxForAgent,
+        getCurrentUserId(),
+      )
       agentModeOn = effective.mode === 'on'
       const promptsDoc = await readPromptsDocument()
       if (!promptsDoc) {

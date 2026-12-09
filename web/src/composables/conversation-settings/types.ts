@@ -1,5 +1,6 @@
 export type SettingsSection =
   | 'bindings'
+  | 'agent'
   | 'lore'
   | 'context'
   | 'vectorRecall'

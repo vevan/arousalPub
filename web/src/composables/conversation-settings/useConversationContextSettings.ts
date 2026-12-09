@@ -326,6 +326,11 @@ const sectionItems = computed(() => {
       icon: 'mdi-link-variant',
     },
     {
+      id: 'agent',
+      title: t('chat.convSettings.tabAgent'),
+      icon: 'mdi-robot-outline',
+    },
+    {
       id: 'context',
       title: t('settings.navHistory'),
       icon: 'mdi-history',
@@ -374,6 +379,10 @@ const activeSectionHeader = computed(() => {
     bindings: {
       titleKey: 'tabBindings',
       hintKey: 'tabBindingsHint',
+    },
+    agent: {
+      titleKey: 'tabAgent',
+      hintKey: 'tabAgentHint',
     },
     lore: { titleKey: 'tabLore', hintKey: 'tabLoreHint' },
     context: {

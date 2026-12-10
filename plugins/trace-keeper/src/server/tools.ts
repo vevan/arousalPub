@@ -309,9 +309,14 @@ export async function runTraceInitTool(
         ...(runId ? { agentRunId: runId } : {}),
       },
       staging.signal,
+      { locked: true },
     )
     if (!written.ok) {
-      return { ok: false as const, code: 'cancelled' }
+      return {
+        ok: false as const,
+        code: written.code,
+        ...(written.detail ? { detail: written.detail } : {}),
+      }
     }
     return okJson({
       ok: true,
@@ -372,9 +377,14 @@ export async function runTracePatchTool(
         ...(runId ? { agentRunId: runId } : {}),
       },
       staging.signal,
+      { locked: true },
     )
     if (!written.ok) {
-      return { ok: false as const, code: 'cancelled' }
+      return {
+        ok: false as const,
+        code: written.code,
+        ...(written.detail ? { detail: written.detail } : {}),
+      }
     }
     return okJson({
       ok: true,

@@ -2,6 +2,8 @@
 
 export const AGENT_TOOL_RESULT_MAX_CHARS = 6000
 export const AGENT_TOOL_TIMEOUT_MS = 60_000
+/** 超时/取消后等待 work 收尾（回滚落盘）的硬上限，避免无限堵住 loop */
+export const AGENT_TOOL_SETTLE_TIMEOUT_MS = 5_000
 export const AGENT_MAX_TOOL_CALLS_PER_STEP = 8
 export const AGENT_AUDIT_ARGS_PREVIEW = 800
 export const AGENT_AUDIT_RESULT_PREVIEW = 2400
@@ -33,6 +35,7 @@ export async function raceWithToolTimeout<T>(
   work: (signal: AbortSignal) => Promise<T>,
   parent?: AbortSignal,
   timeoutMs = AGENT_TOOL_TIMEOUT_MS,
+  settleTimeoutMs = AGENT_TOOL_SETTLE_TIMEOUT_MS,
 ): Promise<T> {
   if (parent?.aborted) {
     const err = new Error('cancelled')
@@ -69,8 +72,17 @@ export async function raceWithToolTimeout<T>(
     if (!raced.ok) throw raced.err
     return raced.value
   } catch (e) {
-    // 超时/取消胜出后仍等 work 收尾（插件可回滚落盘），再把错误抛给调用方
-    await workPromise
+    // 超时/取消后有限等待收尾（插件可回滚）；超时则不再堵 loop
+    const settleMs = Math.max(0, settleTimeoutMs)
+    if (settleMs > 0) {
+      await Promise.race([
+        workPromise.then(
+          () => undefined,
+          () => undefined,
+        ),
+        new Promise<void>((resolve) => setTimeout(resolve, settleMs)),
+      ])
+    }
     throw e
   } finally {
     clearTimeout(timer)

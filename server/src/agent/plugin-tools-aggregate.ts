@@ -182,7 +182,11 @@ export async function dispatchAgentToolCall(opts: {
           opts.conversationId,
           opts.argsJson,
           opts.searchContext,
+          toolSignal,
         )
+        if (toolSignal.aborted || opts.signal?.aborted) {
+          return { ok: false as const, code: 'cancelled' }
+        }
         if (!core.ok) return core
         return {
           ok: true as const,

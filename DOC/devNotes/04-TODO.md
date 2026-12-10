@@ -38,6 +38,7 @@
   - [ ] **控制原语** — 循环（loop）节点
   - [x] **fork 臂内嵌套** — 臂为子图（branch / 嵌套 fork·join）；写路径仍在 join→prose 后再 branch（2026-12-09）
   - [x] **审计加固** — fork 禁 write / 臂静默 SSE+armId；live-state 锁；patch Pointer 防污染；设置写队列与 `graphInvalid`；会话图编辑/复制硬化（2026-12-09 · `1e2dc76`）
+  - [x] **`dff8aad` 跟进** — tool settle 硬上限 + AbortSignal；live-state 超时回滚/`rollback_failed`；PUT 图+mode 双写回滚；store 失败保留 errorText（2026-12-10）
   - [ ] **插件侧（非宿主 G 切片）** — 字段级 patch、大纲/润色等 `nodeTypes`；设置页上游试跑（后置）
 
 > ST 导入 Tab / 世界书 / 聊天记录 / M3 回归已关闭，见下方 **§文档**（2026-06～07 · `[DOC/devNotes/37](37-st-import-settings-tab.md)`）。

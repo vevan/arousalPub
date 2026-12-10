@@ -143,9 +143,13 @@ export async function writeLiveState(
   return next
 }
 
+export type WriteLiveStateUnlessAbortedResult =
+  | { ok: true; doc: TraceLiveStateDoc }
+  | { ok: false; code: 'cancelled' | 'rollback_failed'; detail?: string }
+
 /**
- * 超时/取消竞态安全落盘：若 signal 在写后已 abort，回滚到写前快照，
- * 避免同 agentRunId 下后续 tool 读到「已失败」写入。
+ * 超时/取消竞态安全落盘：若 signal 在写后已 abort，回滚到写前快照。
+ * 默认自行加 `withLiveStateLock`；调用方已持锁时传 `{ locked: true }` 避免嵌套死锁。
  */
 export async function writeLiveStateUnlessAborted(
   api: {
@@ -160,30 +164,41 @@ export async function writeLiveStateUnlessAborted(
   conversationId: string,
   doc: Omit<TraceLiveStateDoc, 'updatedAt'> & { updatedAt?: string },
   signal?: AbortSignal,
-): Promise<
-  | { ok: true; doc: TraceLiveStateDoc }
-  | { ok: false; code: 'cancelled' }
-> {
-  if (signal?.aborted) return { ok: false, code: 'cancelled' }
-  const prev = await readLiveState(api, conversationId)
-  if (signal?.aborted) return { ok: false, code: 'cancelled' }
-  const next = await writeLiveState(api, conversationId, doc)
-  if (!signal?.aborted) return { ok: true, doc: next }
-  try {
-    if (prev) {
-      await writeLiveState(api, conversationId, {
-        epoch: prev.epoch,
-        state: prev.state,
-        updatedAt: prev.updatedAt,
-        ...(prev.agentRunId ? { agentRunId: prev.agentRunId } : {}),
-      })
-    } else {
-      await deleteLiveState(api, conversationId)
+  opts?: { locked?: boolean },
+): Promise<WriteLiveStateUnlessAbortedResult> {
+  const run = async (): Promise<WriteLiveStateUnlessAbortedResult> => {
+    if (signal?.aborted) return { ok: false, code: 'cancelled' }
+    const prev = await readLiveState(api, conversationId)
+    if (signal?.aborted) return { ok: false, code: 'cancelled' }
+    const next = await writeLiveState(api, conversationId, doc)
+    if (!signal?.aborted) return { ok: true, doc: next }
+    try {
+      if (prev) {
+        await writeLiveState(api, conversationId, {
+          epoch: prev.epoch,
+          state: prev.state,
+          updatedAt: prev.updatedAt,
+          ...(prev.agentRunId ? { agentRunId: prev.agentRunId } : {}),
+        })
+      } else {
+        await deleteLiveState(api, conversationId)
+      }
+    } catch (e) {
+      const detail = e instanceof Error ? e.message : String(e)
+      console.warn(
+        `[trace-keeper live-state] rollback failed conversation=${conversationId}:`,
+        detail,
+      )
+      return {
+        ok: false,
+        code: 'rollback_failed',
+        detail: detail.slice(0, 500),
+      }
     }
-  } catch {
-    // best-effort 回滚；调用方仍报 cancelled
+    return { ok: false, code: 'cancelled' }
   }
-  return { ok: false, code: 'cancelled' }
+  if (opts?.locked === true) return run()
+  return withLiveStateLock(conversationId, run)
 }
 
 export async function deleteLiveState(

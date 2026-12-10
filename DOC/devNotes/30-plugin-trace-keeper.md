@@ -134,6 +134,7 @@ Together 把「扮演正文 + 整表 JSON」绑在同一次 completion：易漂�
 - [x] 本地节点 `trace-keeper.exists`（`nodeTypes` + `runNode`）：`outputs.ok`；配 if/else `prev_node_ok`；**非** LLM tool  
 - [x] JSON Pointer 拒 `__proto__` / `prototype` / `constructor`；遍历 `Object.hasOwn`（防原型污染 · 2026-12-09）  
 - [x] 同会话 `live-state` 读改写 `withLiveStateLock`（含 read/exists staging · 2026-12-09）  
+- [x] `writeLiveStateUnlessAborted`：写后 abort 回滚；无先验则 delete；回滚失败返回 `rollback_failed`；调用方已持锁传 `{ locked: true }`（2026-12-10）  
 
 - [ ] 侧栏在工具模式轮次后刷新的手工验收  
 - [ ] Separate 与工具模式交互定案（仍作兜底）
@@ -145,7 +146,7 @@ Together 把「扮演正文 + 整表 JSON」绑在同一次 completion：易漂�
 > **禁止**：单次传入整表 `state` 覆盖；单次 ops 过多可截断（实现时定上限，建议 ≤ 32）。  
 > **禁止**：Pointer 段为 `__proto__` / `prototype` / `constructor`（返回 `invalid_path`；不得污染 `Object.prototype`）。存在性判断用 `Object.hasOwn`，勿用 `in`。  
 > **事务**：建议整批原子——任一条失败则整批不落盘，返回失败 op 下标。  
-> **并发**：同 `conversationId` 的 live 读改写经 `withLiveStateLock` 串行；超时/取消后写盘前再查 `signal`。
+> **并发**：同 `conversationId` 的 live 读改写经 `withLiveStateLock` 串行；超时/取消后写盘前再查 `signal`；若写已落盘则回滚到写前快照（失败码 `rollback_failed`）。宿主 `raceWithToolTimeout` 在超时后仅再等待有限 settle 窗口供回滚完成。
 
 基线（默认套件 `scene-tracker-default` / `sample-state.json`）：
 

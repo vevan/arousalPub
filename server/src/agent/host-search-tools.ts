@@ -492,32 +492,36 @@ export async function runCoreAgentTool(
   conversationId: string,
   argsJson: string,
   ctx?: AgentSearchContext,
+  signal?: AbortSignal,
 ): Promise<{ ok: true; content: string } | { ok: false; code: string; detail?: string }> {
   try {
+    if (signal?.aborted) return { ok: false, code: 'cancelled' }
     if (name === CORE_LORE_SEARCH_TOOL) {
-      return {
-        ok: true,
-        content: await runCoreLoreSearchTool(conversationId, argsJson, ctx),
-      }
+      const content = await runCoreLoreSearchTool(conversationId, argsJson, ctx)
+      if (signal?.aborted) return { ok: false, code: 'cancelled' }
+      return { ok: true, content }
     }
     if (name === CORE_MEMORY_SEARCH_TOOL) {
-      return {
-        ok: true,
-        content: await runCoreMemorySearchTool(conversationId, argsJson, ctx),
-      }
+      const content = await runCoreMemorySearchTool(
+        conversationId,
+        argsJson,
+        ctx,
+      )
+      if (signal?.aborted) return { ok: false, code: 'cancelled' }
+      return { ok: true, content }
     }
     if (name === CORE_KNOWLEDGE_SEARCH_TOOL) {
-      return {
-        ok: true,
-        content: await runCoreKnowledgeSearchTool(
-          conversationId,
-          argsJson,
-          ctx,
-        ),
-      }
+      const content = await runCoreKnowledgeSearchTool(
+        conversationId,
+        argsJson,
+        ctx,
+      )
+      if (signal?.aborted) return { ok: false, code: 'cancelled' }
+      return { ok: true, content }
     }
     return { ok: false, code: 'tool_not_found', detail: name }
   } catch (e) {
+    if (signal?.aborted) return { ok: false, code: 'cancelled' }
     const detail = e instanceof Error ? e.message : String(e)
     return { ok: false, code: 'tool_failed', detail: detail.slice(0, 500) }
   }

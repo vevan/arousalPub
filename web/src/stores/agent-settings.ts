@@ -72,7 +72,6 @@ export const useAgentSettingsStore = defineStore('agent-settings', () => {
     // 与写路径同队列，避免保存中途 remount/load 用旧 GET 盖掉刚写入的图
     return enqueueWrite(async () => {
       loading.value = true
-      errorText.value = ''
       const epochAtStart = graphEpoch
       try {
         const res = await apiFetch('/api/agent-settings')
@@ -85,6 +84,8 @@ export const useAgentSettingsStore = defineStore('agent-settings', () => {
         }
         const data = (await res.json()) as AgentSettingsGetResponse
         applyGetPayload(data, { expectedEpoch: epochAtStart })
+        // 仅成功时清错误，避免排队在失败保存后的 load 抹掉 errorText
+        errorText.value = ''
         return true
       } catch (e) {
         errorText.value = e instanceof Error ? e.message : String(e)
@@ -120,6 +121,12 @@ export const useAgentSettingsStore = defineStore('agent-settings', () => {
           errorText.value = translateApiError(
             body.detail ?? body.error ?? 'agent_settings_write_failed',
           )
+          // 半提交/服务端回滚后仍与磁盘对齐
+          const reloadFailed = await apiFetch('/api/agent-settings')
+          if (reloadFailed.ok) {
+            const fresh = (await reloadFailed.json()) as AgentSettingsGetResponse
+            applyGetPayload(fresh, { expectedEpoch: epoch })
+          }
           return false
         }
         const data = (await res.json()) as {
@@ -136,9 +143,19 @@ export const useAgentSettingsStore = defineStore('agent-settings', () => {
           const fresh = (await reload.json()) as AgentSettingsGetResponse
           applyGetPayload(fresh, { expectedEpoch: epoch })
         }
+        errorText.value = ''
         return true
       } catch (e) {
         errorText.value = e instanceof Error ? e.message : String(e)
+        try {
+          const reload = await apiFetch('/api/agent-settings')
+          if (reload.ok) {
+            const fresh = (await reload.json()) as AgentSettingsGetResponse
+            applyGetPayload(fresh, { expectedEpoch: epoch })
+          }
+        } catch {
+          /* keep errorText */
+        }
         return false
       } finally {
         saving.value = false

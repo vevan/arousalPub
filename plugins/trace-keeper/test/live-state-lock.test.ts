@@ -114,10 +114,95 @@ describe('writeLiveStateUnlessAborted', () => {
       ac.signal,
     )
     assert.equal(r.ok, false)
+    if (r.ok) return
+    assert.equal(r.code, 'cancelled')
     const raw = store.get(`c1:${LIVE_STATE_FILE}`)
     assert.ok(raw)
     const parsed = JSON.parse(raw!) as { state: { keep?: boolean; poisoned?: boolean } }
     assert.equal(parsed.state.keep, true)
     assert.equal(parsed.state.poisoned, undefined)
+  })
+
+  it('leaves file untouched when aborted before write', async () => {
+    const store = new Map<string, string>()
+    const api = memApi(store)
+    store.set(
+      `c1:${LIVE_STATE_FILE}`,
+      JSON.stringify({
+        epoch: 1,
+        state: { keep: true },
+        updatedAt: new Date().toISOString(),
+      }),
+    )
+    const ac = new AbortController()
+    ac.abort()
+    const r = await writeLiveStateUnlessAborted(
+      api,
+      'c1',
+      { epoch: 1, state: { poisoned: true } },
+      ac.signal,
+    )
+    assert.equal(r.ok, false)
+    if (r.ok) return
+    assert.equal(r.code, 'cancelled')
+    const parsed = JSON.parse(store.get(`c1:${LIVE_STATE_FILE}`)!) as {
+      state: { keep?: boolean; poisoned?: boolean }
+    }
+    assert.equal(parsed.state.keep, true)
+    assert.equal(parsed.state.poisoned, undefined)
+  })
+
+  it('deletes when aborted after write and no prior doc', async () => {
+    const store = new Map<string, string>()
+    const api = memApi(store)
+    const ac = new AbortController()
+    const origWrite = api.pluginData.write.bind(api.pluginData)
+    api.pluginData.write = async (scope, relPath, content, conversationId) => {
+      await origWrite(scope, relPath, content, conversationId)
+      ac.abort()
+    }
+    const r = await writeLiveStateUnlessAborted(
+      api,
+      'c1',
+      { epoch: 1, state: { a: 1 } },
+      ac.signal,
+    )
+    assert.equal(r.ok, false)
+    assert.equal(store.has(`c1:${LIVE_STATE_FILE}`), false)
+  })
+
+  it('returns rollback_failed when rollback write throws', async () => {
+    const store = new Map<string, string>()
+    const api = memApi(store)
+    store.set(
+      `c1:${LIVE_STATE_FILE}`,
+      JSON.stringify({
+        epoch: 1,
+        state: { keep: true },
+        updatedAt: new Date().toISOString(),
+      }),
+    )
+    const ac = new AbortController()
+    let writes = 0
+    const origWrite = api.pluginData.write.bind(api.pluginData)
+    api.pluginData.write = async (scope, relPath, content, conversationId) => {
+      writes += 1
+      if (writes === 1) {
+        await origWrite(scope, relPath, content, conversationId)
+        ac.abort()
+        return
+      }
+      throw new Error('disk_full')
+    }
+    const r = await writeLiveStateUnlessAborted(
+      api,
+      'c1',
+      { epoch: 1, state: { poisoned: true } },
+      ac.signal,
+    )
+    assert.equal(r.ok, false)
+    if (r.ok) return
+    assert.equal(r.code, 'rollback_failed')
+    assert.match(r.detail ?? '', /disk_full/)
   })
 })

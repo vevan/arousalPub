@@ -10,7 +10,6 @@ import {
   AgentSettingsValidationError,
   parseAgentSettingsDocument,
   readAgentSettingsDocument,
-  writeAgentSettingsDocument,
 } from '../agent/agent-settings-file.js'
 import {
   getAgentGraphPath,
@@ -18,7 +17,6 @@ import {
   readAgentGraphDocument,
   sanitizeAgentGraphNodes,
   validateAgentGraphDocument,
-  writeAgentGraphDocument,
 } from '../agent/agent-graph-file.js'
 import { collectAgentNodeCatalog } from '../agent/agent-nodes-catalog.js'
 import {
@@ -27,6 +25,7 @@ import {
 } from '../agent/agent-tools-catalog.js'
 import { compileAgentPipelinePolicyFromSteps } from '../agent/agent-settings-compile.js'
 import { seedMinimalAgentGraph } from '../agent/agent-graph.js'
+import { commitAgentSettingsWrites } from '../agent/agent-settings-commit.js'
 import type { AgentGraphDocument } from '../agent/agent-settings-types.js'
 
 export function registerAgentSettingsRoutes(app: FastifyInstance): void {
@@ -263,18 +262,21 @@ export function registerAgentSettingsRoutes(app: FastifyInstance): void {
         }
       }
 
-      // parse 已在上方全部成功。双写时先图后 mode：图失败则 mode 未动；
-      // mode 失败时图已新（可重试 mode），避免「mode 已改、图未改」。
-      let settings = currentSettings
-      let graph = currentGraph
-      if (nextGraphDoc) {
-        graph = await writeAgentGraphDocument(nextGraphDoc, userId, {
-          phaseByTool,
-        })
-      }
-      if (nextSettingsDoc) {
-        settings = await writeAgentSettingsDocument(nextSettingsDoc, userId)
-      }
+      // parse 已在上方全部成功。双写时先图后 mode；mode 失败则尽量回滚图，避免半提交。
+      const { settings, graph } = await commitAgentSettingsWrites({
+        userId,
+        currentSettings,
+        currentGraph,
+        nextGraph: nextGraphDoc,
+        nextSettings: nextSettingsDoc,
+        phaseByTool,
+        onRollbackFailed: (rollbackErr, modeErr) => {
+          app.log.error(
+            { err: rollbackErr, cause: modeErr },
+            'agent-settings: mode write failed and graph rollback failed',
+          )
+        },
+      })
 
       return { settings, graph }
     } catch (e) {

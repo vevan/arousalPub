@@ -17,7 +17,7 @@ import {
   resolveBaselineState,
   resolveEpoch,
   withLiveStateLock,
-  writeLiveState,
+  writeLiveStateUnlessAborted,
 } from './live-state.js'
 
 type ToolApi = {
@@ -298,22 +298,26 @@ export async function runTraceInitTool(
       return { ok: false as const, code: 'cancelled' }
     }
 
-    if (staging.signal?.aborted) {
-      return { ok: false as const, code: 'cancelled' }
-    }
-
     const state = { ...bundle.sampleState }
     const runId = staging.agentRunId?.trim()
-    const doc = await writeLiveState(api, conversationId, {
-      epoch,
-      state,
-      ...(runId ? { agentRunId: runId } : {}),
-    })
+    const written = await writeLiveStateUnlessAborted(
+      api,
+      conversationId,
+      {
+        epoch,
+        state,
+        ...(runId ? { agentRunId: runId } : {}),
+      },
+      staging.signal,
+    )
+    if (!written.ok) {
+      return { ok: false as const, code: 'cancelled' }
+    }
     return okJson({
       ok: true,
       initialized: true,
-      epoch: doc.epoch,
-      state: doc.state,
+      epoch: written.doc.epoch,
+      state: written.doc.state,
     })
   })
 }
@@ -359,17 +363,25 @@ export async function runTracePatchTool(
     }
 
     const runId = staging.agentRunId?.trim()
-    const doc = await writeLiveState(api, conversationId, {
-      epoch: baseline.epoch,
-      state: patched.state,
-      ...(runId ? { agentRunId: runId } : {}),
-    })
+    const written = await writeLiveStateUnlessAborted(
+      api,
+      conversationId,
+      {
+        epoch: baseline.epoch,
+        state: patched.state,
+        ...(runId ? { agentRunId: runId } : {}),
+      },
+      staging.signal,
+    )
+    if (!written.ok) {
+      return { ok: false as const, code: 'cancelled' }
+    }
     return okJson({
       ok: true,
       applied: patched.applied,
       baselineSource: baseline.source,
-      epoch: doc.epoch,
-      state: doc.state,
+      epoch: written.doc.epoch,
+      state: written.doc.state,
     })
   })
 }

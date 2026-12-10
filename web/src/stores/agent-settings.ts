@@ -69,25 +69,30 @@ export const useAgentSettingsStore = defineStore('agent-settings', () => {
   }
 
   async function load(): Promise<boolean> {
-    loading.value = true
-    errorText.value = ''
-    const epochAtStart = graphEpoch
-    try {
-      const res = await apiFetch('/api/agent-settings')
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string }
-        errorText.value = translateApiError(body.error ?? 'agent_settings_read_failed')
+    // 与写路径同队列，避免保存中途 remount/load 用旧 GET 盖掉刚写入的图
+    return enqueueWrite(async () => {
+      loading.value = true
+      errorText.value = ''
+      const epochAtStart = graphEpoch
+      try {
+        const res = await apiFetch('/api/agent-settings')
+        if (!res.ok) {
+          const body = (await res.json().catch(() => ({}))) as { error?: string }
+          errorText.value = translateApiError(
+            body.error ?? 'agent_settings_read_failed',
+          )
+          return false
+        }
+        const data = (await res.json()) as AgentSettingsGetResponse
+        applyGetPayload(data, { expectedEpoch: epochAtStart })
+        return true
+      } catch (e) {
+        errorText.value = e instanceof Error ? e.message : String(e)
         return false
+      } finally {
+        loading.value = false
       }
-      const data = (await res.json()) as AgentSettingsGetResponse
-      applyGetPayload(data, { expectedEpoch: epochAtStart })
-      return true
-    } catch (e) {
-      errorText.value = e instanceof Error ? e.message : String(e)
-      return false
-    } finally {
-      loading.value = false
-    }
+    })
   }
 
   async function savePatch(patch: {

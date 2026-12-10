@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 // 与 tools-mode 一样走 dist（src → bundle-resolve → .hbs，tsx 无法直接加载）
-import { withLiveStateLock } from '../dist/server.mjs'
+import {
+  LIVE_STATE_FILE,
+  withLiveStateLock,
+  writeLiveStateUnlessAborted,
+} from '../dist/server.mjs'
 
 describe('withLiveStateLock', () => {
   it('serializes concurrent work on the same conversation', async () => {
@@ -36,5 +40,84 @@ describe('withLiveStateLock', () => {
       })(),
     ])
     assert.equal(bStartedWhileAHeld, true)
+  })
+})
+
+describe('writeLiveStateUnlessAborted', () => {
+  function memApi(store: Map<string, string>) {
+    return {
+      pluginData: {
+        async read(
+          _scope: 'global' | 'conversation',
+          relPath: string,
+          conversationId?: string,
+        ) {
+          return store.get(`${conversationId}:${relPath}`) ?? null
+        },
+        async write(
+          _scope: 'global' | 'conversation',
+          relPath: string,
+          content: string,
+          conversationId?: string,
+        ) {
+          store.set(`${conversationId}:${relPath}`, content)
+        },
+        async delete(
+          _scope: 'global' | 'conversation',
+          relPath: string,
+          conversationId?: string,
+        ) {
+          store.delete(`${conversationId}:${relPath}`)
+        },
+      },
+    }
+  }
+
+  it('commits when signal stays open', async () => {
+    const store = new Map<string, string>()
+    const api = memApi(store)
+    const ac = new AbortController()
+    const r = await writeLiveStateUnlessAborted(
+      api,
+      'c1',
+      { epoch: 1, state: { a: 1 }, agentRunId: 'run1' },
+      ac.signal,
+    )
+    assert.equal(r.ok, true)
+    if (!r.ok) return
+    assert.equal(r.doc.state.a, 1)
+    assert.ok(store.get(`c1:${LIVE_STATE_FILE}`))
+  })
+
+  it('rolls back when aborted after write', async () => {
+    const store = new Map<string, string>()
+    const api = memApi(store)
+    store.set(
+      `c1:${LIVE_STATE_FILE}`,
+      JSON.stringify({
+        epoch: 1,
+        state: { keep: true },
+        updatedAt: new Date().toISOString(),
+        agentRunId: 'run1',
+      }),
+    )
+    const ac = new AbortController()
+    const origWrite = api.pluginData.write.bind(api.pluginData)
+    api.pluginData.write = async (scope, relPath, content, conversationId) => {
+      await origWrite(scope, relPath, content, conversationId)
+      ac.abort()
+    }
+    const r = await writeLiveStateUnlessAborted(
+      api,
+      'c1',
+      { epoch: 1, state: { poisoned: true }, agentRunId: 'run1' },
+      ac.signal,
+    )
+    assert.equal(r.ok, false)
+    const raw = store.get(`c1:${LIVE_STATE_FILE}`)
+    assert.ok(raw)
+    const parsed = JSON.parse(raw!) as { state: { keep?: boolean; poisoned?: boolean } }
+    assert.equal(parsed.state.keep, true)
+    assert.equal(parsed.state.poisoned, undefined)
   })
 })

@@ -143,6 +143,49 @@ export async function writeLiveState(
   return next
 }
 
+/**
+ * 超时/取消竞态安全落盘：若 signal 在写后已 abort，回滚到写前快照，
+ * 避免同 agentRunId 下后续 tool 读到「已失败」写入。
+ */
+export async function writeLiveStateUnlessAborted(
+  api: {
+    pluginData: PluginDataApi & {
+      delete?(
+        scope: 'global' | 'conversation',
+        relPath: string,
+        conversationId?: string,
+      ): Promise<void>
+    }
+  },
+  conversationId: string,
+  doc: Omit<TraceLiveStateDoc, 'updatedAt'> & { updatedAt?: string },
+  signal?: AbortSignal,
+): Promise<
+  | { ok: true; doc: TraceLiveStateDoc }
+  | { ok: false; code: 'cancelled' }
+> {
+  if (signal?.aborted) return { ok: false, code: 'cancelled' }
+  const prev = await readLiveState(api, conversationId)
+  if (signal?.aborted) return { ok: false, code: 'cancelled' }
+  const next = await writeLiveState(api, conversationId, doc)
+  if (!signal?.aborted) return { ok: true, doc: next }
+  try {
+    if (prev) {
+      await writeLiveState(api, conversationId, {
+        epoch: prev.epoch,
+        state: prev.state,
+        updatedAt: prev.updatedAt,
+        ...(prev.agentRunId ? { agentRunId: prev.agentRunId } : {}),
+      })
+    } else {
+      await deleteLiveState(api, conversationId)
+    }
+  } catch {
+    // best-effort 回滚；调用方仍报 cancelled
+  }
+  return { ok: false, code: 'cancelled' }
+}
+
 export async function deleteLiveState(
   api: {
     pluginData: PluginDataApi & {

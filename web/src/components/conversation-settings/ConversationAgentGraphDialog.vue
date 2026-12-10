@@ -49,6 +49,8 @@ const { t, te } = useI18n()
 const localSteps = ref<AgentPipelineStepConfig[]>([])
 const localEdges = ref<AgentFlowEdgeConfig[]>([])
 const localPositions = ref<AgentFlowPositions>({})
+/** 打开时快照；勿在保存时读实时 props.graph（父级 deep watch 可能刷掉 templates） */
+const localTemplates = ref<unknown[] | undefined>(undefined)
 const tools = ref<AgentToolCatalogEntry[]>([])
 const loadError = ref('')
 const localError = ref('')
@@ -72,6 +74,7 @@ function cloneGraphFromProps() {
     localSteps.value = seed.nodes
     localEdges.value = seed.edges
     localPositions.value = seed.positions
+    localTemplates.value = undefined
     return
   }
   localSteps.value = JSON.parse(JSON.stringify(g.root.nodes ?? [])) as AgentPipelineStepConfig[]
@@ -79,6 +82,9 @@ function cloneGraphFromProps() {
   localPositions.value = JSON.parse(
     JSON.stringify(g.root.positions ?? {}),
   ) as AgentFlowPositions
+  localTemplates.value = Array.isArray(g.templates)
+    ? (JSON.parse(JSON.stringify(g.templates)) as unknown[])
+    : undefined
 }
 
 async function loadTools() {
@@ -211,8 +217,8 @@ function onSave() {
         ? { positions: localPositions.value }
         : {}),
     },
-    ...(props.graph?.templates
-      ? { templates: props.graph.templates }
+    ...(localTemplates.value !== undefined
+      ? { templates: localTemplates.value }
       : {}),
   })
 }

@@ -68,6 +68,10 @@ export async function raceWithToolTimeout<T>(
     ])
     if (!raced.ok) throw raced.err
     return raced.value
+  } catch (e) {
+    // 超时/取消胜出后仍等 work 收尾（插件可回滚落盘），再把错误抛给调用方
+    await workPromise
+    throw e
   } finally {
     clearTimeout(timer)
     parent?.removeEventListener('abort', onParent)

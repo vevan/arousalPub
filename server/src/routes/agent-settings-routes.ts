@@ -263,16 +263,17 @@ export function registerAgentSettingsRoutes(app: FastifyInstance): void {
         }
       }
 
-      // 先全部 parse 成功再写盘，避免 mode 已写、graph 失败半提交
+      // parse 已在上方全部成功。双写时先图后 mode：图失败则 mode 未动；
+      // mode 失败时图已新（可重试 mode），避免「mode 已改、图未改」。
       let settings = currentSettings
-      if (nextSettingsDoc) {
-        settings = await writeAgentSettingsDocument(nextSettingsDoc, userId)
-      }
       let graph = currentGraph
       if (nextGraphDoc) {
         graph = await writeAgentGraphDocument(nextGraphDoc, userId, {
           phaseByTool,
         })
+      }
+      if (nextSettingsDoc) {
+        settings = await writeAgentSettingsDocument(nextSettingsDoc, userId)
       }
 
       return { settings, graph }

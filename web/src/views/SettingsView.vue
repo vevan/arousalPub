@@ -44,6 +44,8 @@ import {
 import {
   CHAT_FONT_SIZE_REM_MAX,
   CHAT_FONT_SIZE_REM_MIN,
+  CHAT_LINE_HEIGHT_MAX,
+  CHAT_LINE_HEIGHT_MIN,
 } from '@/utils/chat-display-settings'
 import {
   CHUNK_TURNS_PER_FILE_MAX,
@@ -121,12 +123,17 @@ const {
   embeddingModel,
   embeddingDimensions,
   chatFontSizeRem,
+  chatLineHeight,
   composerEnterMode,
   chunkTurnsPerFile,
 } = storeToRefs(prefStore)
 
 function onMemoryStripBlockTagsInput(v: string | null) {
   memoryStripBlockTags.value = stripBlockTagsFromText(String(v ?? ''))
+}
+
+function formatChatLineHeight(n: number): string {
+  return Number.isFinite(n) ? n.toFixed(2) : '1.55'
 }
 
 const homeListModeDefault = ref<HomeListMode>(readHomeListModeDefault())
@@ -699,36 +706,6 @@ onMounted(() => {
               variant="outlined"
               hide-details="auto"
             />
-
-            <v-divider class="my-6" />
-
-            <h2 class="text-subtitle-1 font-weight-medium mb-2">
-              {{ $t('settings.chatFontSizeSection') }}
-            </h2>
-            <p class="text-body-2 text-medium-emphasis mb-4">
-              {{ $t('settings.chatFontSizeHint') }}
-            </p>
-            <div class="d-flex align-center ga-4">
-              <v-slider
-                v-model="chatFontSizeRem"
-                :min="CHAT_FONT_SIZE_REM_MIN"
-                :max="CHAT_FONT_SIZE_REM_MAX"
-                :step="0.0625"
-                color="primary"
-                class="flex-grow-1"
-                hide-details
-              />
-              <span class="text-body-2 font-mono chat-font-size-readout">
-                {{ chatFontSizeRem }}rem
-              </span>
-            </div>
-            <p class="text-caption text-medium-emphasis mt-2 mb-0">
-              {{
-                $t('settings.chatFontSizePxHint', {
-                  px: Math.round(chatFontSizeRem * 16),
-                })
-              }}
-            </p>
 
             <v-divider class="my-6" />
 
@@ -1578,6 +1555,79 @@ onMounted(() => {
             <p class="text-caption text-medium-emphasis mt-2 mb-0">
               {{ $t('settings.themePrimaryHint') }}
             </p>
+
+            <v-divider class="my-6" />
+
+            <h2
+              id="settings-chat-font-size-label"
+              class="text-subtitle-1 font-weight-medium mb-2"
+            >
+              {{ $t('settings.chatFontSizeSection') }}
+            </h2>
+            <p
+              id="settings-chat-font-size-hint"
+              class="text-body-2 text-medium-emphasis mb-4"
+            >
+              {{ $t('settings.chatFontSizeHint') }}
+            </p>
+            <div class="d-flex align-center ga-4">
+              <v-slider
+                v-model="chatFontSizeRem"
+                :min="CHAT_FONT_SIZE_REM_MIN"
+                :max="CHAT_FONT_SIZE_REM_MAX"
+                :step="0.0625"
+                color="primary"
+                class="flex-grow-1"
+                hide-details
+                :name="$t('settings.chatFontSizeSection')"
+                aria-labelledby="settings-chat-font-size-label"
+                aria-describedby="settings-chat-font-size-hint"
+                :aria-valuetext="`${chatFontSizeRem}rem`"
+              />
+              <span class="text-body-2 font-mono chat-font-size-readout">
+                {{ chatFontSizeRem }}rem
+              </span>
+            </div>
+            <p class="text-caption text-medium-emphasis mt-2 mb-0">
+              {{
+                $t('settings.chatFontSizePxHint', {
+                  px: Math.round(chatFontSizeRem * 16),
+                })
+              }}
+            </p>
+
+            <v-divider class="my-6" />
+
+            <h2
+              id="settings-chat-line-height-label"
+              class="text-subtitle-1 font-weight-medium mb-2"
+            >
+              {{ $t('settings.chatLineHeightSection') }}
+            </h2>
+            <p
+              id="settings-chat-line-height-hint"
+              class="text-body-2 text-medium-emphasis mb-4"
+            >
+              {{ $t('settings.chatLineHeightHint') }}
+            </p>
+            <div class="d-flex align-center ga-4">
+              <v-slider
+                v-model="chatLineHeight"
+                :min="CHAT_LINE_HEIGHT_MIN"
+                :max="CHAT_LINE_HEIGHT_MAX"
+                :step="0.05"
+                color="primary"
+                class="flex-grow-1"
+                hide-details
+                :name="$t('settings.chatLineHeightSection')"
+                aria-labelledby="settings-chat-line-height-label"
+                aria-describedby="settings-chat-line-height-hint"
+                :aria-valuetext="formatChatLineHeight(chatLineHeight)"
+              />
+              <span class="text-body-2 font-mono chat-font-size-readout">
+                {{ formatChatLineHeight(chatLineHeight) }}
+              </span>
+            </div>
 
             <v-divider class="my-6" />
 

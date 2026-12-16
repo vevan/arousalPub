@@ -42,10 +42,11 @@ defineExpose({
   session,
 })
 
-const { chatFontSizeRem } = storeToRefs(usePreferencesStore())
+const { chatFontSizeRem, chatLineHeight } = storeToRefs(usePreferencesStore())
 
 const chatSessionStyle = computed(() => ({
   '--chat-font-size': `${chatFontSizeRem.value}rem`,
+  '--chat-line-height': String(chatLineHeight.value),
 }))
 </script>
 

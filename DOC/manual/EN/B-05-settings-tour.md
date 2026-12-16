@@ -18,9 +18,9 @@ Note: API Key / model stay in top-bar **Connection**, not here (see [A-03](A-03-
 
 | Tab | What you usually change |
 |------|----------|
-| **System** | UI language, chat font size, composer send shortcut, session chunking, etc. |
+| **System** | UI language, composer send shortcut, session chunking, etc. |
 | **Account** | Avatar, password, default user, sign out, delete account (see [A-02](A-02-first-login.md)) |
-| **Display** | Theme and primary color, home default view, etc. |
+| **Display** | Theme and primary color, chat font size and line spacing, home default view, etc. |
 | **Chat history** | Whether to limit history turns, max turns in context |
 | **Lorebook** | Global keyword recursion (book content is still edited on the Lorebooks page) |
 | **Vector recall** | Embeddings, long-term memory, lorebook vectors, knowledge RAG — chapter [B-07](B-07-vector-recall.md) |

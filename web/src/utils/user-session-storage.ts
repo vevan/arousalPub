@@ -12,6 +12,7 @@ const PRESERVED_LOCAL_STORAGE_KEYS = new Set([
   'arousal-home-list-mode-default',
   'arousal-home-character-source-default',
   'arousal-chat-font-size-rem',
+  'arousal-chat-line-height',
   'arousal-composer-enter-mode',
   'arousal-plugin-panel-hidden',
   'arousal-plugin-panel-layouts',

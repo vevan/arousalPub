@@ -823,6 +823,8 @@
     "chatFontSizeSection": "对话字体大小",
     "chatFontSizeHint": "调整聊天消息与输入框正文字号，默认 1rem（约 16px）。",
     "chatFontSizePxHint": "约合 {px}px（按浏览器默认 16px 根字号估算）。",
+    "chatLineHeightSection": "对话行距",
+    "chatLineHeightHint": "调整聊天消息与输入框的行高，默认 1.55。字号变大时行距会一起放大。",
     "composerEnterSection": "输入框发送快捷键",
     "composerEnterHint": "选择后立即作用于对话页输入框；Shift+Enter 也可换行。",
     "composerEnterSend": "Enter 发送，Ctrl+Enter 换行",

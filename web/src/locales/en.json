@@ -661,6 +661,8 @@
     "chatFontSizeSection": "Chat font size",
     "chatFontSizeHint": "Message and composer text size. Default is 1rem (~16px).",
     "chatFontSizePxHint": "About {px}px (assuming a 16px root font size).",
+    "chatLineHeightSection": "Chat line spacing",
+    "chatLineHeightHint": "Line height for messages and the composer. Default is 1.55, and it scales with the font size.",
     "composerEnterSection": "Composer shortcuts",
     "composerEnterHint": "Applies to the chat composer immediately after you choose; Shift+Enter also inserts a new line.",
     "composerEnterSend": "Enter to send, Ctrl+Enter for new line",

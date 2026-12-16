@@ -38,8 +38,10 @@ import {
 } from '@/utils/budget-trim-settings'
 import {
   CHAT_FONT_SIZE_REM_DEFAULT,
+  CHAT_LINE_HEIGHT_DEFAULT,
   COMPOSER_ENTER_MODE_DEFAULT,
   normalizeChatFontSizeRem,
+  normalizeChatLineHeight,
   normalizeComposerEnterMode,
   type ComposerEnterMode,
 } from '@/utils/chat-display-settings'
@@ -95,6 +97,7 @@ export const EMBEDDING_API_KEY_ID_STORAGE_KEY = 'arousal-embedding-api-key-id'
 export const EMBEDDING_MODEL_STORAGE_KEY = 'arousal-embedding-model'
 export const EMBEDDING_DIMENSIONS_STORAGE_KEY = 'arousal-embedding-dimensions'
 export const CHAT_FONT_SIZE_REM_STORAGE_KEY = 'arousal-chat-font-size-rem'
+export const CHAT_LINE_HEIGHT_STORAGE_KEY = 'arousal-chat-line-height'
 export const COMPOSER_ENTER_MODE_STORAGE_KEY = 'arousal-composer-enter-mode'
 export const CHUNK_TURNS_PER_FILE_STORAGE_KEY = 'arousal-chunk-turns-per-file'
 export const HYBRID_FTS_PROFILE_STORAGE_KEY = 'arousal-hybrid-fts-profile'
@@ -363,6 +366,16 @@ function readStoredChatFontSizeRem(): number {
   }
 }
 
+function readStoredChatLineHeight(): number {
+  try {
+    const raw = localStorage.getItem(CHAT_LINE_HEIGHT_STORAGE_KEY)
+    if (raw == null || raw === '') return CHAT_LINE_HEIGHT_DEFAULT
+    return normalizeChatLineHeight(Number.parseFloat(raw))
+  } catch {
+    return CHAT_LINE_HEIGHT_DEFAULT
+  }
+}
+
 function readStoredComposerEnterMode(): ComposerEnterMode {
   try {
     const raw = localStorage.getItem(COMPOSER_ENTER_MODE_STORAGE_KEY)
@@ -434,6 +447,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
   const embeddingModel = ref(readStoredEmbeddingModel())
   const embeddingDimensions = ref<number | null>(readStoredEmbeddingDimensions())
   const chatFontSizeRem = ref(readStoredChatFontSizeRem())
+  const chatLineHeight = ref(readStoredChatLineHeight())
   const composerEnterMode = ref(readStoredComposerEnterMode())
   const chunkTurnsPerFile = ref(readStoredChunkTurnsPerFile())
   const defaultAuthorsNote = ref<DefaultAuthorsNoteTemplate>({
@@ -636,6 +650,23 @@ export const usePreferencesStore = defineStore('preferences', () => {
       }
       try {
         localStorage.setItem(CHAT_FONT_SIZE_REM_STORAGE_KEY, String(n))
+      } catch {
+        /* ignore */
+      }
+    },
+    { flush: 'post' },
+  )
+
+  watch(
+    chatLineHeight,
+    (v) => {
+      const n = normalizeChatLineHeight(v)
+      if (Math.abs(n - v) > 1e-6) {
+        chatLineHeight.value = n
+        return
+      }
+      try {
+        localStorage.setItem(CHAT_LINE_HEIGHT_STORAGE_KEY, String(n))
       } catch {
         /* ignore */
       }
@@ -1389,6 +1420,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
     chunkTurnsPerFile.value = normalizeChunkSettings(undefined).turnsPerFile
     defaultAuthorsNote.value = normalizeDefaultAuthorsNoteTemplate(undefined)
     chatFontSizeRem.value = readStoredChatFontSizeRem()
+    chatLineHeight.value = readStoredChatLineHeight()
     composerEnterMode.value = readStoredComposerEnterMode()
     embeddingLastSyncedPatch = ''
     budgetTrimLastSynced = cloneBudgetTrimSettings(budgetTrimSettings.value)
@@ -1597,6 +1629,10 @@ export const usePreferencesStore = defineStore('preferences', () => {
     chatFontSizeRem.value = normalizeChatFontSizeRem(n)
   }
 
+  function setChatLineHeight(n: number) {
+    chatLineHeight.value = normalizeChatLineHeight(n)
+  }
+
   function setChunkTurnsPerFile(n: number) {
     chunkTurnsPerFile.value = normalizeChunkSettings({
       turnsPerFile: n,
@@ -1659,6 +1695,8 @@ export const usePreferencesStore = defineStore('preferences', () => {
     setEmbeddingDimensions,
     chatFontSizeRem,
     setChatFontSizeRem,
+    chatLineHeight,
+    setChatLineHeight,
     composerEnterMode,
     chunkTurnsPerFile,
     setChunkTurnsPerFile,

@@ -24,3 +24,21 @@ export function normalizeChatFontSizeRem(value: unknown): number {
   )
   return Math.round(clamped * 1000) / 1000
 }
+
+/** 对话正文行高（无单位，相对字号；默认与气泡正文一致） */
+export const CHAT_LINE_HEIGHT_DEFAULT = 1.55
+export const CHAT_LINE_HEIGHT_MIN = 1.2
+export const CHAT_LINE_HEIGHT_MAX = 2.2
+
+export function normalizeChatLineHeight(value: unknown): number {
+  const n =
+    typeof value === 'number'
+      ? value
+      : Number.parseFloat(typeof value === 'string' ? value : '')
+  if (!Number.isFinite(n)) return CHAT_LINE_HEIGHT_DEFAULT
+  const clamped = Math.min(
+    CHAT_LINE_HEIGHT_MAX,
+    Math.max(CHAT_LINE_HEIGHT_MIN, n),
+  )
+  return Math.round(clamped * 100) / 100
+}

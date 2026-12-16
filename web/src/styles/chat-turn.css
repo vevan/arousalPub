@@ -588,7 +588,7 @@
 .turn-bubble {
   padding      : 0.875rem 1.125rem;
   border-radius: var(--radius);
-  line-height  : 1.65;
+  line-height  : var(--chat-line-height, 1.65);
   font-size    : 1em;
   color        : rgb(var(--v-theme-on-surface));
   position     : relative;
@@ -726,6 +726,11 @@
 
 .turn-bubble--editing .v-input {
   width: 100%;
+}
+
+.turn-bubble--editing .v-field__input,
+.turn-bubble--editing textarea {
+  line-height: var(--chat-line-height, 1.55);
 }
 
 /* Tavern · 助手气泡内的 **xxx** 渲染为「角色名」赤土橙衬线斜体（对应 demo 的 em.character） */
@@ -1097,7 +1102,7 @@ summary.reasoning-chain__summary::-webkit-details-marker {
 .reasoning-chain__body {
   padding    : 0.875rem 1.125rem 1rem;
   font-family: var(--font-display);
-  line-height: 1.8;
+  line-height: var(--chat-line-height, 1.8);
   color      : rgba(var(--v-theme-on-surface), 0.72);
   border-top : 0.0625rem solid rgba(var(--v-theme-on-surface), 0.06);
 }
@@ -1209,7 +1214,7 @@ summary.reasoning-chain__summary::-webkit-details-marker {
   border-radius: var(--radius);
   color        : rgb(var(--v-theme-on-surface));
   font         : 400 1em var(--font-ui);
-  line-height  : 1.55;
+  line-height  : var(--chat-line-height, 1.55);
   padding      : 0.75rem 3.75rem 0.75rem 0.875rem;
   min-height   : 5rem;
   max-height   : 20rem;
@@ -1374,7 +1379,7 @@ summary.reasoning-chain__summary::-webkit-details-marker {
 
 /* ========== Rich text · 通用渲染 ========== */
 .chat-rich-text {
-  line-height  : 1.55;
+  line-height  : var(--chat-line-height, 1.55);
   overflow-wrap: anywhere;
   word-break   : break-word;
 }

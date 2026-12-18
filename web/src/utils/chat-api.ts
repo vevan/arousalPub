@@ -74,21 +74,33 @@ export function buildConversationChatRequestBody(
   }
 }
 
-function completionTokensFromSsePayload(j: unknown): number | undefined {
+function usageTokenFromSsePayload(
+  j: unknown,
+  snake: 'prompt_tokens' | 'completion_tokens',
+  camel: 'promptTokens' | 'completionTokens',
+): number | undefined {
   if (!j || typeof j !== 'object') return undefined
   const usage = (j as { usage?: unknown }).usage
   if (!usage || typeof usage !== 'object') return undefined
   const u = usage as Record<string, unknown>
   const raw =
-    typeof u.completion_tokens === 'number'
-      ? u.completion_tokens
-      : typeof u.completionTokens === 'number'
-        ? u.completionTokens
+    typeof u[snake] === 'number'
+      ? u[snake]
+      : typeof u[camel] === 'number'
+        ? u[camel]
         : undefined
   if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) {
     return undefined
   }
   return Math.round(raw)
+}
+
+function completionTokensFromSsePayload(j: unknown): number | undefined {
+  return usageTokenFromSsePayload(j, 'completion_tokens', 'completionTokens')
+}
+
+function promptTokensFromSsePayload(j: unknown): number | undefined {
+  return usageTokenFromSsePayload(j, 'prompt_tokens', 'promptTokens')
 }
 
 export async function readSseStream(
@@ -99,6 +111,7 @@ export async function readSseStream(
   onPersist?: (persist: ChatPersistPayload) => void,
   signal?: AbortSignal,
   onSpeakerCharacterId?: (speakerCharacterId: string) => void,
+  onPromptTokens?: (n: number) => void,
 ): Promise<void> {
   if (!body) throw new ChatRequestFailure(noStreamMessage)
   const reader = body.getReader()
@@ -153,6 +166,8 @@ export async function readSseStream(
           return
         }
       }
+      const pt = promptTokensFromSsePayload(j)
+      if (pt) onPromptTokens?.(pt)
       const ct = completionTokensFromSsePayload(j)
       if (ct) onCompletionTokens?.(ct)
       const d = j.choices?.[0]?.delta
@@ -308,15 +323,30 @@ export async function runChatRequest(options: {
         streamSpeakerId = sid
         options.onSpeakerCharacterId?.(sid)
       },
+      (n) => {
+        streamEstimatedTokens = n
+        options.onPromptEstimatedTokens?.(n)
+      },
     )
     const reasoning = accR.trim() || undefined
+    const persistEt =
+      streamPersist?.ok &&
+      typeof streamPersist.estimatedTokens === 'number' &&
+      streamPersist.estimatedTokens > 0
+        ? Math.round(streamPersist.estimatedTokens)
+        : undefined
     return {
       content: acc,
       reasoning,
       persist: streamPersist,
       durationMs: Math.round(performance.now() - startedAt),
-      estimatedTokens: streamEstimatedTokens,
-      completionTokens,
+      estimatedTokens: persistEt ?? streamEstimatedTokens,
+      completionTokens:
+        streamPersist?.ok &&
+        typeof streamPersist.completionTokens === 'number' &&
+        streamPersist.completionTokens > 0
+          ? Math.round(streamPersist.completionTokens)
+          : completionTokens,
       ...(streamSpeakerId ? { speakerCharacterId: streamSpeakerId } : {}),
     }
   }
@@ -357,13 +387,31 @@ export async function runChatRequest(options: {
   if (data.persist && typeof data.persist === 'object' && 'ok' in data.persist) {
     options.onPersist?.(data.persist)
   }
+  const persistEt =
+    data.persist?.ok &&
+    typeof data.persist.estimatedTokens === 'number' &&
+    data.persist.estimatedTokens > 0
+      ? Math.round(data.persist.estimatedTokens)
+      : undefined
+  const persistCt =
+    data.persist?.ok &&
+    typeof data.persist.completionTokens === 'number' &&
+    data.persist.completionTokens > 0
+      ? Math.round(data.persist.completionTokens)
+      : undefined
+  if (persistEt) {
+    options.onPromptEstimatedTokens?.(persistEt)
+  }
+  if (persistCt) {
+    options.onCompletionTokens?.(persistCt)
+  }
   return {
     content,
     reasoning,
     persist: data.persist,
     durationMs: Math.round(performance.now() - startedAt),
-    estimatedTokens,
-    completionTokens,
+    estimatedTokens: persistEt ?? estimatedTokens,
+    completionTokens: persistCt ?? completionTokens,
     ...(speakerCharacterId ? { speakerCharacterId } : {}),
   }
 }

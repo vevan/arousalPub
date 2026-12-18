@@ -36,7 +36,7 @@ describe('mergeReceiveRuntimeFromPersist', () => {
     assert.equal(merged.durationMs, 100)
   })
 
-  it('does not overwrite existing receive metrics', () => {
+  it('prefers persist token fields over streaming estimates', () => {
     const merged = mergeReceiveRuntimeFromPersist(
       {
         id: 'r1',
@@ -46,8 +46,8 @@ describe('mergeReceiveRuntimeFromPersist', () => {
       },
       { ok: true, estimatedTokens: 1200, completionTokens: 88 },
     )
-    assert.equal(merged.estimatedTokens, 500)
-    assert.equal(merged.completionTokens, 40)
+    assert.equal(merged.estimatedTokens, 1200)
+    assert.equal(merged.completionTokens, 88)
   })
 })
 

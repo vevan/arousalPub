@@ -13,7 +13,7 @@ import type {
 export function buildReceiveRuntime(opts: {
   model?: string
   durationMs?: number
-  /** 发往模型的 messages 估算（tiktoken） */
+  /** 发往模型的 prompt token：优先上游 usage.prompt_tokens，否则 tiktoken 估算 */
   estimatedTokens?: number
   /** 上游 usage.completion_tokens，缺省时由落盘逻辑 tiktoken 估算助手正文 */
   completionTokens?: number

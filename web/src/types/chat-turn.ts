@@ -21,7 +21,7 @@ export interface ReceiveItem {
   reasoning?: string
   /** 助手生成耗时（毫秒），来自 runtime.durationMs */
   durationMs?: number
-  /** 发往模型的 messages 估算 token（tiktoken），来自 runtime.estimatedTokens */
+  /** 发往模型的 prompt token：优先上游 usage.prompt_tokens，否则 tiktoken 估算（runtime.estimatedTokens） */
   estimatedTokens?: number
   /** 助手回复 token（上游 usage.completion_tokens，缺省为 tiktoken 估算） */
   completionTokens?: number

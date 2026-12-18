@@ -24,15 +24,14 @@ export function mergeReceiveRuntimeFromPersist(
 ): ReceiveItem {
   if (!persist?.ok) return receive
   const out = { ...receive }
+  // persist 为落盘权威值（可含上游 usage.prompt_tokens），覆盖流式阶段的估算
   if (
-    (out.estimatedTokens == null || out.estimatedTokens <= 0) &&
     typeof persist.estimatedTokens === 'number' &&
     persist.estimatedTokens > 0
   ) {
     out.estimatedTokens = persist.estimatedTokens
   }
   if (
-    (out.completionTokens == null || out.completionTokens <= 0) &&
     typeof persist.completionTokens === 'number' &&
     persist.completionTokens > 0
   ) {

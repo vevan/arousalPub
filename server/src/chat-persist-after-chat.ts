@@ -118,7 +118,7 @@ export interface ChatPersistResult {
   groupChatTurnState?: GroupChatTurnState
 }
 
-/** 出站 token：上游 usage.prompt_tokens，缺省用组装估算 */
+/** 出站 / 气泡 token：上游 usage.prompt_tokens，缺省用组装估算 */
 function resolveAuditPromptTokens(params: {
   promptTokens?: number
   estimatedTokens?: number
@@ -779,18 +779,18 @@ export async function persistTurnAfterModelReply(params: {
       reasoning,
       model,
     )
+    const promptTokensResolved = resolveAuditPromptTokens(params)
     const persistReceiveMeta = receiveMetaForPersist({
       model,
       durationMs: params.durationMs,
-      estimatedTokens: params.estimatedTokens,
+      estimatedTokens: promptTokensResolved,
       completionTokens,
     })
-    const promptTokensForAudit = resolveAuditPromptTokens(params)
     const chatUsage =
-      promptTokensForAudit !== undefined || completionTokens !== undefined
+      promptTokensResolved !== undefined || completionTokens !== undefined
         ? {
-            ...(promptTokensForAudit !== undefined
-              ? { promptTokens: promptTokensForAudit }
+            ...(promptTokensResolved !== undefined
+              ? { promptTokens: promptTokensResolved }
               : {}),
             ...(completionTokens !== undefined
               ? { completionTokens }
@@ -823,7 +823,7 @@ export async function persistTurnAfterModelReply(params: {
     const runtime = receiveRuntime(
       model,
       params.durationMs,
-      params.estimatedTokens,
+      promptTokensResolved,
       completionTokens,
       params.resolvedFeature,
     )
@@ -923,19 +923,19 @@ export async function persistTurnAfterModelReply(params: {
       reasoning,
       model,
     )
+    const promptTokensResolved = resolveAuditPromptTokens(params)
     const persistReceiveMeta = receiveMetaForPersist({
       model,
       durationMs: params.durationMs,
-      estimatedTokens: params.estimatedTokens,
+      estimatedTokens: promptTokensResolved,
       completionTokens,
     })
 
-    const promptTokensForAudit = resolveAuditPromptTokens(params)
     const chatUsage =
-      promptTokensForAudit !== undefined || completionTokens !== undefined
+      promptTokensResolved !== undefined || completionTokens !== undefined
         ? {
-            ...(promptTokensForAudit !== undefined
-              ? { promptTokens: promptTokensForAudit }
+            ...(promptTokensResolved !== undefined
+              ? { promptTokens: promptTokensResolved }
               : {}),
             ...(completionTokens !== undefined
               ? { completionTokens }
@@ -970,7 +970,7 @@ export async function persistTurnAfterModelReply(params: {
     const runtime = receiveRuntime(
       model,
       params.durationMs,
-      params.estimatedTokens,
+      promptTokensResolved,
       completionTokens,
       params.resolvedFeature,
     )
@@ -1106,7 +1106,7 @@ export async function persistTurnAfterModelReply(params: {
         reasoning,
         model,
         durationMs: params.durationMs,
-        estimatedTokens: params.estimatedTokens,
+        estimatedTokens: promptTokensResolved,
         completionTokens,
         resolvedFeature: params.resolvedFeature,
         auditSnapshot,
@@ -1216,19 +1216,19 @@ export async function persistTurnAfterModelReply(params: {
     reasoning,
     model,
   )
+  const promptTokensResolved = resolveAuditPromptTokens(params)
   const persistReceiveMeta = receiveMetaForPersist({
     model,
     durationMs: params.durationMs,
-    estimatedTokens: params.estimatedTokens,
+    estimatedTokens: promptTokensResolved,
     completionTokens,
   })
 
-  const promptTokensForAudit = resolveAuditPromptTokens(params)
   const chatUsage =
-    promptTokensForAudit !== undefined || completionTokens !== undefined
+    promptTokensResolved !== undefined || completionTokens !== undefined
       ? {
-          ...(promptTokensForAudit !== undefined
-            ? { promptTokens: promptTokensForAudit }
+          ...(promptTokensResolved !== undefined
+            ? { promptTokens: promptTokensResolved }
             : {}),
           ...(completionTokens !== undefined
             ? { completionTokens }
@@ -1263,7 +1263,7 @@ export async function persistTurnAfterModelReply(params: {
   const runtime = receiveRuntime(
     model,
     params.durationMs,
-    params.estimatedTokens,
+    promptTokensResolved,
     completionTokens,
     params.resolvedFeature,
   )
@@ -1279,7 +1279,7 @@ export async function persistTurnAfterModelReply(params: {
       reasoning,
       model,
       durationMs: params.durationMs,
-      estimatedTokens: params.estimatedTokens,
+      estimatedTokens: promptTokensResolved,
       completionTokens,
       resolvedFeature: params.resolvedFeature,
       auditSnapshot,

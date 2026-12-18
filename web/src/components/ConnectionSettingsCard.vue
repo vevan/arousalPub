@@ -122,6 +122,10 @@ function hydrateConversationChatBinding(): void {
       binding.requestReasoningChain !== undefined
         ? binding.requestReasoningChain
         : preset.requestReasoningChain,
+    streamIncludeUsage:
+      binding.streamIncludeUsage !== undefined
+        ? binding.streamIncludeUsage
+        : preset.streamIncludeUsage,
     showReasoningChain:
       binding.showReasoningChain !== undefined
         ? binding.showReasoningChain
@@ -353,13 +357,6 @@ const settingsPath = computed(
   () => `data/${auth.user?.id ?? '…'}/api-settings.json`,
 )
 const KEY_DIRECT = '__direct__'
-
-/** 勿写入 i18n：JSON 花括号会触发 vue-i18n 占位符解析错误 */
-const CUSTOM_PARAMS_JSON_EXAMPLE = '{"stop":["\\n"]}'
-
-const customParamsHint = computed(
-  () => t('conn.customParamsHint') + CUSTOM_PARAMS_JSON_EXAMPLE,
-)
 
 /** ============ API Key 别名管理 ============ */
 const apiKeyManagerOpen = ref(false)
@@ -1248,12 +1245,21 @@ function closeImportDialog() {
     />
 
     <v-switch
-      v-model="conn.requestReasoningChain"
-      :label="$t('conn.requestReasoningChain')"
-      :hint="$t('conn.requestReasoningChainHint')"
-      persistent-hint
+      v-model="conn.streamIncludeUsage"
+      :label="$t('conn.streamIncludeUsage')"
       color="primary"
       density="compact"
+      hide-details
+      class="mb-3"
+      :disabled="!conn.stream"
+    />
+
+    <v-switch
+      v-model="conn.requestReasoningChain"
+      :label="$t('conn.requestReasoningChain')"
+      color="primary"
+      density="compact"
+      hide-details
       class="mb-3"
     />
 
@@ -1390,16 +1396,32 @@ function closeImportDialog() {
       step="0.1"
     />
 
+    <div class="d-flex align-center mb-1">
+      <span class="text-body-2">{{ $t('conn.customParams') }}</span>
+      <v-tooltip location="top" :text="$t('conn.customParamsProtectedTip')">
+        <template #activator="{ props: tipProps }">
+          <v-btn
+            v-bind="tipProps"
+            icon="mdi-help-circle-outline"
+            variant="text"
+            density="compact"
+            size="x-small"
+            class="ms-1 text-medium-emphasis"
+            tabindex="-1"
+            :aria-label="$t('conn.customParamsProtectedTip')"
+          />
+        </template>
+      </v-tooltip>
+    </div>
     <v-textarea
       v-model="conn.customParamsJson"
-      :label="$t('conn.customParams')"
-      :hint="customParamsHint"
-      persistent-hint
+      :aria-label="$t('conn.customParams')"
       variant="outlined"
       rows="4"
       auto-grow
       class="mb-4"
       spellcheck="false"
+      hide-details="auto"
     />
 
     <v-btn

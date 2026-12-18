@@ -1,5 +1,5 @@
 import type { ChatPersistResult } from './chat-persist-after-chat.js'
-import { extractCompletionTokens } from './chat-usage.js'
+import { extractCompletionTokens, extractPromptTokens } from './chat-usage.js'
 
 /** 流式聊天结束后追加的落盘结果（前端 readSseStream 识别 arousal.persist） */
 export function formatArousalPersistSseLine(
@@ -30,6 +30,7 @@ export function formatArousalStreamErrorSseLine(error: string, detail?: string):
 export function parseSseDataLine(line: string): {
   text?: string
   reasoning?: string
+  promptTokens?: number
   completionTokens?: number
 } | null {
   const trimmed = line.trim()
@@ -48,26 +49,34 @@ export function parseSseDataLine(line: string): {
       }[]
     }
     const d = j.choices?.[0]?.delta
-    if (!d) return null
-    const out: { text?: string; reasoning?: string; completionTokens?: number } =
-      {}
-    if (typeof d.content === 'string' && d.content.length > 0) {
-      out.text = d.content
+    const out: {
+      text?: string
+      reasoning?: string
+      promptTokens?: number
+      completionTokens?: number
+    } = {}
+    if (d) {
+      if (typeof d.content === 'string' && d.content.length > 0) {
+        out.text = d.content
+      }
+      const rs =
+        typeof d.reasoning_content === 'string'
+          ? d.reasoning_content
+          : typeof d.reasoning === 'string'
+            ? d.reasoning
+            : typeof d.thinking === 'string'
+              ? d.thinking
+              : ''
+      if (rs.length > 0) out.reasoning = rs
     }
-    const rs =
-      typeof d.reasoning_content === 'string'
-        ? d.reasoning_content
-        : typeof d.reasoning === 'string'
-          ? d.reasoning
-          : typeof d.thinking === 'string'
-            ? d.thinking
-            : ''
-    if (rs.length > 0) out.reasoning = rs
+    const promptTokens = extractPromptTokens(j)
+    if (promptTokens) out.promptTokens = promptTokens
     const completionTokens = extractCompletionTokens(j)
     if (completionTokens) out.completionTokens = completionTokens
     if (
       out.text !== undefined ||
       out.reasoning !== undefined ||
+      out.promptTokens !== undefined ||
       out.completionTokens !== undefined
     ) {
       return out

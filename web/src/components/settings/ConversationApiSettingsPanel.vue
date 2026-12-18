@@ -72,6 +72,7 @@ const chatContextLength = ref<number | ''>('')
 const chatMaxTokens = ref<number | ''>('')
 const chatStream = ref(true)
 const chatRequestReasoning = ref(false)
+const chatStreamIncludeUsage = ref(true)
 const chatShowReasoning = ref(false)
 const chatTemperature = ref<number | ''>('')
 const chatTopP = ref<number | ''>('')
@@ -145,6 +146,7 @@ function bindingFromForm(): ConversationChatBinding {
   b.maxTokens = fieldToOptionalNumber(chatMaxTokens.value)
   b.stream = chatStream.value
   b.requestReasoningChain = chatRequestReasoning.value
+  b.streamIncludeUsage = chatStreamIncludeUsage.value
   b.showReasoningChain = chatShowReasoning.value
   b.temperature = fieldToOptionalNumber(chatTemperature.value)
   b.topP = fieldToOptionalNumber(chatTopP.value)
@@ -169,6 +171,7 @@ function fullParameterSnapshot(): ConversationChatBinding | undefined {
     maxTokens: effective.maxTokens,
     stream: effective.stream,
     requestReasoningChain: effective.requestReasoningChain,
+    streamIncludeUsage: effective.streamIncludeUsage,
     showReasoningChain: effective.showReasoningChain,
     temperature: effective.temperature,
     topP: effective.topP,
@@ -202,6 +205,7 @@ function loadChatFormFromMerged(merged: ResolvedConversationChatDisplay) {
   chatMaxTokens.value = optionalNumToField(merged.maxTokens)
   chatStream.value = merged.stream
   chatRequestReasoning.value = merged.requestReasoningChain
+  chatStreamIncludeUsage.value = merged.streamIncludeUsage
   chatShowReasoning.value = merged.showReasoningChain
   chatTemperature.value = optionalNumToField(merged.temperature)
   chatTopP.value = optionalNumToField(merged.topP)
@@ -560,12 +564,22 @@ defineExpose({
 
       <div class="conv-api-settings__field">
         <v-switch
+          v-model="chatStreamIncludeUsage"
+          :label="$t('conn.streamIncludeUsage')"
+          color="primary"
+          hide-details
+          :disabled="disabled || !chatStream"
+          @update:model-value="onChatToggleEdit"
+        />
+      </div>
+
+      <div class="conv-api-settings__field">
+        <v-switch
           v-model="chatRequestReasoning"
           :label="$t('conn.requestReasoningChain')"
-          :hint="$t('conn.requestReasoningChainHint')"
-          persistent-hint
           color="primary"
           density="comfortable"
+          hide-details
           :disabled="disabled"
           @update:model-value="onChatToggleEdit"
         />
@@ -762,13 +776,32 @@ defineExpose({
       </div>
 
       <div class="conv-api-settings__field">
+        <div class="d-flex align-center mb-1">
+          <span class="text-body-2">{{ $t('conn.customParams') }}</span>
+          <v-tooltip location="top" :text="$t('conn.customParamsProtectedTip')">
+            <template #activator="{ props: tipProps }">
+              <v-btn
+                v-bind="tipProps"
+                icon="mdi-help-circle-outline"
+                variant="text"
+                density="compact"
+                size="x-small"
+                class="ms-1 text-medium-emphasis"
+                tabindex="-1"
+                :disabled="disabled"
+                :aria-label="$t('conn.customParamsProtectedTip')"
+              />
+            </template>
+          </v-tooltip>
+        </div>
         <v-textarea
           v-model="chatCustomParamsJson"
-          :label="$t('conn.customParams')"
+          :aria-label="$t('conn.customParams')"
           variant="outlined"
           rows="4"
           auto-grow
           spellcheck="false"
+          hide-details="auto"
           :disabled="disabled"
           @update:model-value="onChatFieldEdit"
           @blur="onChatFieldBlur"

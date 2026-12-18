@@ -100,6 +100,7 @@ export function resolvedParamsToChatBodyFields(
   frequencyPenalty?: number | null
   presencePenalty?: number | null
   requestReasoning?: boolean
+  streamIncludeUsage?: boolean
   customParams?: Record<string, unknown>
 } {
   let customParams: Record<string, unknown> | undefined
@@ -129,6 +130,7 @@ export function resolvedParamsToChatBodyFields(
     frequencyPenalty: params.frequencyPenalty,
     presencePenalty: params.presencePenalty,
     requestReasoning: params.requestReasoningChain,
+    streamIncludeUsage: params.streamIncludeUsage,
     customParams,
   }
 }

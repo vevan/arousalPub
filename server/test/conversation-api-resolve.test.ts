@@ -62,6 +62,7 @@ describe('resolveConversationChatCall (persisted settings)', () => {
             customParamsJson: '',
             showReasoningChain: false,
             requestReasoningChain: false,
+            streamIncludeUsage: true,
             apiKeyId: null,
           },
           {
@@ -86,6 +87,7 @@ describe('resolveConversationChatCall (persisted settings)', () => {
             customParamsJson: '',
             showReasoningChain: false,
             requestReasoningChain: false,
+            streamIncludeUsage: true,
             apiKeyId: null,
           },
         ],

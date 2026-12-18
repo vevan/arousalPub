@@ -102,8 +102,10 @@ interface ChatBody {
   contextLength?: number | null
   maxTokens?: number | null
   stream?: boolean
-  /** 为 true 时在 customParams 合并后强制写入 thinking（不受 customParams 覆盖） */
+  /** 为 true 时先写入 thinking 默认值；customParams 最后合并时可覆盖 */
   requestReasoning?: boolean
+  /** 流式时是否附带 stream_options.include_usage；缺省 true */
+  streamIncludeUsage?: boolean
   temperature?: number | null
   topP?: number | null
   topK?: number | null
@@ -147,6 +149,7 @@ function buildUpstreamPayload(body: ChatBody): Record<string, unknown> {
     customParams,
     stream,
     requestReasoning,
+    streamIncludeUsage,
   } = body
 
   const payload: Record<string, unknown> = { model, messages }
@@ -170,6 +173,18 @@ function buildUpstreamPayload(body: ChatBody): Record<string, unknown> {
     payload.context_length = contextLength
   }
 
+  if (stream) {
+    payload.stream = true
+    // OpenAI 兼容：末包带 usage；缺省开启（可由预设开关关闭；customParams 仍可覆盖）
+    if (streamIncludeUsage !== false) {
+      payload.stream_options = { include_usage: true }
+    }
+  }
+  if (requestReasoning === true) {
+    payload.thinking = { type: 'enabled' }
+  }
+
+  // 自定义参数最后合并，可覆盖 thinking / stream_options 等（保护键除外）
   mergeCustomParamsIntoPayload(
     payload,
     customParams &&
@@ -178,11 +193,6 @@ function buildUpstreamPayload(body: ChatBody): Record<string, unknown> {
       ? customParams
       : undefined,
   )
-
-  if (stream) payload.stream = true
-  if (requestReasoning === true) {
-    payload.thinking = { type: 'enabled' }
-  }
 
   return payload
 }
@@ -2090,6 +2100,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
         let accContent = ''
         let accReasoning = ''
         let accCompletionTokens: number | undefined
+        let accPromptTokens: number | undefined
         let firstTokenAt: number | undefined
         let lastTokenAt: number | undefined
 
@@ -2110,6 +2121,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
               }
               if (d.text) accContent += d.text
               if (d.reasoning) accReasoning += d.reasoning
+              if (d.promptTokens) accPromptTokens = d.promptTokens
               if (d.completionTokens) accCompletionTokens = d.completionTokens
             }
             cb(null, chunk)
@@ -2128,6 +2140,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
                 }
                 if (d.text) accContent += d.text
                 if (d.reasoning) accReasoning += d.reasoning
+                if (d.promptTokens) accPromptTokens = d.promptTokens
                 if (d.completionTokens) accCompletionTokens = d.completionTokens
               }
               sseBuffer = ''
@@ -2167,6 +2180,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
                   assistantReasoning: accReasoning.trim() || undefined,
                   durationMs: Math.round(streamEndedAt - upstreamStartedAt),
                   estimatedTokens: persistParams.estimatedTokens,
+                  promptTokens: accPromptTokens,
                   completionTokens: accCompletionTokens,
                   performanceAudit,
                   isCancelled: isUserCancelled,

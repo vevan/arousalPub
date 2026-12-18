@@ -26,6 +26,7 @@ function minimalPreset(overrides: Partial<ApiPreset> = {}): ApiPreset {
     customParamsJson: '',
     showReasoningChain: false,
     requestReasoningChain: false,
+    streamIncludeUsage: true,
     ...overrides,
   }
 }
@@ -41,12 +42,12 @@ describe('buildPluginCompleteUpstreamPayload', () => {
     assert.deepEqual(payload.thinking, { type: 'disabled' })
   })
 
-  it('applies response_format after customParams', () => {
+  it('applies response_format after customParams; thinking may be overridden', () => {
     const payload = buildPluginCompleteUpstreamPayload({
       preset: minimalPreset({
         customParamsJson: JSON.stringify({
           response_format: { type: 'text' },
-          thinking: { type: 'enabled' },
+          thinking: { type: 'enabled', clear_thinking: 'true' },
         }),
       }),
       model: 'm',
@@ -54,6 +55,9 @@ describe('buildPluginCompleteUpstreamPayload', () => {
       responseFormat: 'json_object',
     })
     assert.deepEqual(payload.response_format, { type: 'json_object' })
-    assert.deepEqual(payload.thinking, { type: 'disabled' })
+    assert.deepEqual(payload.thinking, {
+      type: 'enabled',
+      clear_thinking: 'true',
+    })
   })
 })

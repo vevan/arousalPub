@@ -31,6 +31,7 @@ function buildDefaultApiPreset(id: string): ApiPreset {
     customParamsJson: '',
     showReasoningChain: true,
     requestReasoningChain: false,
+    streamIncludeUsage: true,
     linkedPromptPresetId: null,
     apiKeyId: null,
   }

@@ -7,7 +7,7 @@ export interface PluginUpstreamMessage {
   content: string
 }
 
-/** 插件出站补全：对齐预设采样参数，默认关闭思维链，response_format 最后写入以免被 customParams 覆盖 */
+/** 插件出站补全：对齐预设采样；默认关思维链；customParams 最后合并可覆盖；response_format 仍最后写入 */
 export function buildPluginCompleteUpstreamPayload(opts: {
   preset: ApiPreset
   model: string
@@ -51,9 +51,7 @@ export function buildPluginCompleteUpstreamPayload(opts: {
     }
   }
 
-  // 插件任务默认关思维链；customParams 之后再次强制，避免被覆盖
-  payload.thinking = { type: 'disabled' }
-
+  // 插件 JSON 模式由宿主契约要求，放在 customParams 之后
   if (responseFormat === 'json_object') {
     payload.response_format = { type: 'json_object' }
   }

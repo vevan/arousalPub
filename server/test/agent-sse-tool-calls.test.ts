@@ -14,6 +14,14 @@ describe('parseSseDataLine tool_calls', () => {
     )
     assert.equal(done?.finishReason, 'tool_calls')
   })
+
+  it('exposes prompt and completion tokens from usage-only chunk', () => {
+    const d = parseSseDataLine(
+      'data: {"choices":[],"usage":{"prompt_tokens":54798,"completion_tokens":3188,"total_tokens":57986}}',
+    )
+    assert.equal(d?.promptTokens, 54798)
+    assert.equal(d?.completionTokens, 3188)
+  })
 })
 
 describe('ToolCallAccumulator missing index', () => {

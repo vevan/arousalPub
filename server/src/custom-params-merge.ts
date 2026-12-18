@@ -7,11 +7,13 @@ export const CUSTOM_PARAMS_PROTECTED_KEYS = new Set([
   'prompt',
   'tools',
   'tool_choice',
-  'thinking',
-  'response_format',
 ])
 
-/** 浅合并 customParams，跳过保护字段 */
+/**
+ * 浅合并 customParams。
+ * 调用方应先写好宿主默认值，再调用本函数，使自定义参数最后进入并可覆盖
+ * （如 thinking / stream_options / do_sample）；保护键仍跳过。
+ */
 export function mergeCustomParamsIntoPayload(
   payload: Record<string, unknown>,
   customParams: Record<string, unknown> | undefined,

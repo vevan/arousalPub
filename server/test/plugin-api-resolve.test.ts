@@ -29,6 +29,7 @@ function mockPreset(id: string): ApiPreset {
     customParamsJson: '',
     showReasoningChain: false,
     requestReasoningChain: false,
+    streamIncludeUsage: true,
   }
 }
 

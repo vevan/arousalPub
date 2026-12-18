@@ -35,6 +35,7 @@ export interface ApiSettingsSnapshot {
   customParamsJson: string
   showReasoningChain: boolean
   requestReasoningChain: boolean
+  streamIncludeUsage: boolean
 }
 
 export interface ApiPreset extends ApiSettingsSnapshot {
@@ -86,6 +87,7 @@ function defaultPresetFields(): ApiSettingsSnapshot {
     customParamsJson: '',
     showReasoningChain: true,
     requestReasoningChain: false,
+    streamIncludeUsage: true,
   }
 }
 
@@ -109,6 +111,8 @@ function normalizePreset(p: ApiPreset): ApiPreset {
       typeof p.requestReasoningChain === 'boolean'
         ? p.requestReasoningChain
         : false,
+    streamIncludeUsage:
+      typeof p.streamIncludeUsage === 'boolean' ? p.streamIncludeUsage : true,
     keyConfigured: Boolean(p.keyConfigured),
   }
 }
@@ -147,6 +151,7 @@ export const useConnectionStore = defineStore('connection', () => {
   const customParamsJson = ref('')
   const showReasoningChain = ref(true)
   const requestReasoningChain = ref(false)
+  const streamIncludeUsage = ref(true)
   /** 当前 API 预设关联的提示词预设（写入当前 presets[i].linkedPromptPresetId） */
   const linkedPromptPresetId = ref<string | null>(null)
   /**
@@ -201,6 +206,7 @@ export const useConnectionStore = defineStore('connection', () => {
     customParamsJson: string
     showReasoningChain: boolean
     requestReasoningChain: boolean
+    streamIncludeUsage: boolean
     linkedPromptPresetId: string | null
     apiKeyId: string | null
   }): string {
@@ -229,6 +235,7 @@ export const useConnectionStore = defineStore('connection', () => {
       customParamsJson: p.customParamsJson,
       showReasoningChain: p.showReasoningChain,
       requestReasoningChain: p.requestReasoningChain,
+      streamIncludeUsage: p.streamIncludeUsage,
       linkedPromptPresetId: p.linkedPromptPresetId ?? null,
       apiKeyId: p.apiKeyId ?? null,
     })
@@ -258,6 +265,7 @@ export const useConnectionStore = defineStore('connection', () => {
       customParamsJson: snap.customParamsJson,
       showReasoningChain: snap.showReasoningChain,
       requestReasoningChain: snap.requestReasoningChain,
+      streamIncludeUsage: snap.streamIncludeUsage,
       linkedPromptPresetId: linkedPromptPresetId.value ?? null,
       apiKeyId: apiKeyId.value ?? null,
     })
@@ -300,6 +308,7 @@ export const useConnectionStore = defineStore('connection', () => {
     customParamsJson.value = d.customParamsJson
     showReasoningChain.value = d.showReasoningChain
     requestReasoningChain.value = d.requestReasoningChain
+    streamIncludeUsage.value = d.streamIncludeUsage
   }
 
   const isPanelDirty = computed(() => {
@@ -409,6 +418,7 @@ export const useConnectionStore = defineStore('connection', () => {
       customParamsJson: customParamsJson.value,
       showReasoningChain: showReasoningChain.value,
       requestReasoningChain: requestReasoningChain.value,
+      streamIncludeUsage: streamIncludeUsage.value,
     }
   }
 
@@ -456,6 +466,9 @@ export const useConnectionStore = defineStore('connection', () => {
     }
     if (typeof o.requestReasoningChain === 'boolean') {
       requestReasoningChain.value = o.requestReasoningChain
+    }
+    if (typeof o.streamIncludeUsage === 'boolean') {
+      streamIncludeUsage.value = o.streamIncludeUsage
     }
   }
 
@@ -824,6 +837,7 @@ export const useConnectionStore = defineStore('connection', () => {
         'requestReasoningChain',
         d.requestReasoningChain,
       ),
+      streamIncludeUsage: bool('streamIncludeUsage', d.streamIncludeUsage),
     }
   }
 
@@ -857,6 +871,7 @@ export const useConnectionStore = defineStore('connection', () => {
       customParamsJson: snap.customParamsJson,
       showReasoningChain: snap.showReasoningChain,
       requestReasoningChain: snap.requestReasoningChain,
+      streamIncludeUsage: snap.streamIncludeUsage,
     }
     if (opts.includeBaseUrl) apiPreset.baseUrl = snap.baseUrl
     if (opts.includeApiKey) apiPreset.apiKey = snap.apiKey
@@ -1103,6 +1118,7 @@ export const useConnectionStore = defineStore('connection', () => {
     customParamsJson,
     showReasoningChain,
     requestReasoningChain,
+    streamIncludeUsage,
     linkedPromptPresetId,
     apiKeyId,
     isApiKeyConfigured,

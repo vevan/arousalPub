@@ -44,6 +44,8 @@ export interface ConversationChatParamOverrides {
 
   requestReasoningChain?: boolean
 
+  streamIncludeUsage?: boolean
+
   customParamsJson?: string
 
 }
@@ -107,6 +109,8 @@ export interface ResolvedConversationChatDisplay {
   showReasoningChain: boolean
 
   requestReasoningChain: boolean
+
+  streamIncludeUsage: boolean
 
   customParamsJson: string
 
@@ -183,6 +187,8 @@ export function hasChatParamOverrides(b: ConversationChatParamOverrides): boolea
     b.showReasoningChain !== undefined ||
 
     b.requestReasoningChain !== undefined ||
+
+    b.streamIncludeUsage !== undefined ||
 
     b.customParamsJson !== undefined
 
@@ -370,6 +376,14 @@ export function mergePresetWithChatBinding(
 
         : preset.requestReasoningChain,
 
+    streamIncludeUsage:
+
+      b.streamIncludeUsage !== undefined
+
+        ? b.streamIncludeUsage
+
+        : preset.streamIncludeUsage,
+
     customParamsJson:
 
       b.customParamsJson !== undefined
@@ -500,6 +514,12 @@ function chatParamDiffFromPreset(
   if (effective.requestReasoningChain !== preset.requestReasoningChain) {
 
     onlyParams.requestReasoningChain = effective.requestReasoningChain
+
+  }
+
+  if (effective.streamIncludeUsage !== preset.streamIncludeUsage) {
+
+    onlyParams.streamIncludeUsage = effective.streamIncludeUsage
 
   }
 

@@ -1,5 +1,5 @@
 import type { ChatPersistResult } from './chat-persist-after-chat.js'
-import { extractCompletionTokens } from './chat-usage.js'
+import { extractCompletionTokens, extractPromptTokens } from './chat-usage.js'
 
 /** 流式聊天结束后追加的落盘结果（前端 readSseStream 识别 arousal.persist） */
 export function formatArousalPersistSseLine(
@@ -40,6 +40,7 @@ export function formatArousalClearAssistantContentSseLine(): string {
 export function parseSseDataLine(line: string): {
   text?: string
   reasoning?: string
+  promptTokens?: number
   completionTokens?: number
   /** 流式 tool_calls 增量（agent loop 用；旧调用方忽略即可） */
   toolCallsDelta?: unknown
@@ -67,6 +68,7 @@ export function parseSseDataLine(line: string): {
     const out: {
       text?: string
       reasoning?: string
+      promptTokens?: number
       completionTokens?: number
       toolCallsDelta?: unknown
       finishReason?: string
@@ -91,11 +93,14 @@ export function parseSseDataLine(line: string): {
     if (typeof choice?.finish_reason === 'string' && choice.finish_reason) {
       out.finishReason = choice.finish_reason
     }
+    const promptTokens = extractPromptTokens(j)
+    if (promptTokens) out.promptTokens = promptTokens
     const completionTokens = extractCompletionTokens(j)
     if (completionTokens) out.completionTokens = completionTokens
     if (
       out.text !== undefined ||
       out.reasoning !== undefined ||
+      out.promptTokens !== undefined ||
       out.completionTokens !== undefined ||
       out.toolCallsDelta !== undefined ||
       out.finishReason !== undefined

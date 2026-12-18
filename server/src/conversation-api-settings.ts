@@ -22,6 +22,7 @@ export interface ConversationChatParamOverrides {
   presencePenalty?: number | null
   showReasoningChain?: boolean
   requestReasoningChain?: boolean
+  streamIncludeUsage?: boolean
   customParamsJson?: string
 }
 
@@ -63,6 +64,7 @@ const CHAT_PARAM_KEYS = new Set<string>([
   'presencePenalty',
   'showReasoningChain',
   'requestReasoningChain',
+  'streamIncludeUsage',
   'customParamsJson',
 ])
 
@@ -191,6 +193,12 @@ export function parseConversationChatBinding(
     }
     binding.requestReasoningChain = o.requestReasoningChain
   }
+  if (Object.prototype.hasOwnProperty.call(o, 'streamIncludeUsage')) {
+    if (typeof o.streamIncludeUsage !== 'boolean') {
+      return { ok: false, error: 'conversation_api_preset_stream_include_usage_boolean' }
+    }
+    binding.streamIncludeUsage = o.streamIncludeUsage
+  }
   if (Object.prototype.hasOwnProperty.call(o, 'customParamsJson')) {
     if (typeof o.customParamsJson !== 'string') {
       return { ok: false, error: 'conversation_api_preset_custom_params_string' }
@@ -307,6 +315,7 @@ export interface ResolvedConversationChatParams {
   presencePenalty: number | null
   showReasoningChain: boolean
   requestReasoningChain: boolean
+  streamIncludeUsage: boolean
   customParamsJson: string
 }
 
@@ -359,6 +368,10 @@ export function mergePresetWithChatBinding(
       b.requestReasoningChain !== undefined
         ? b.requestReasoningChain
         : preset.requestReasoningChain,
+    streamIncludeUsage:
+      b.streamIncludeUsage !== undefined
+        ? b.streamIncludeUsage
+        : preset.streamIncludeUsage,
     customParamsJson:
       b.customParamsJson !== undefined
         ? b.customParamsJson
@@ -416,6 +429,9 @@ export function chatBindingOverrideFromEffective(
   if (effective.requestReasoningChain !== preset.requestReasoningChain) {
     binding.requestReasoningChain = effective.requestReasoningChain
   }
+  if (effective.streamIncludeUsage !== preset.streamIncludeUsage) {
+    binding.streamIncludeUsage = effective.streamIncludeUsage
+  }
   if (effective.customParamsJson !== preset.customParamsJson) {
     binding.customParamsJson = effective.customParamsJson
   }
@@ -445,6 +461,7 @@ export function conversationChatBindingSnapshot(
     presencePenalty: effective.presencePenalty,
     showReasoningChain: effective.showReasoningChain,
     requestReasoningChain: effective.requestReasoningChain,
+    streamIncludeUsage: effective.streamIncludeUsage,
     customParamsJson: effective.customParamsJson,
   }
   if (patch.apiConfigId?.trim()) binding.apiConfigId = patch.apiConfigId.trim()

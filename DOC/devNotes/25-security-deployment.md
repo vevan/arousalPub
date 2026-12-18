@@ -119,10 +119,12 @@ clientWhitelist      → 连上以后，源 IP 是否在名单内
 合并顺序：
 
 ```text
-结构化采样字段 → mergeCustomParams（跳过保护键）→ 强制 stream / thinking（与 requestReasoning、插件路径一致）
+结构化采样字段 → 宿主默认（stream / stream_options / thinking 等）→ mergeCustomParams（最后进入，可覆盖非保护键）
 ```
 
-UI 文案：仅补充网关扩展参数（如 `stop`），不可改 `messages`/`model`。
+插件 JSON 出站仍在 customParams 之后写入 `response_format`（宿主契约）。
+
+UI 文案：可覆盖 `thinking` 等扩展字段；不可改 `messages`/`model`/`stream` 等核心键。
 
 审计（`DOC/devNotes/24`）：记录**最终**出站 payload 或与其一致的摘要。
 

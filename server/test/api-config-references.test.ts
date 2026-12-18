@@ -72,6 +72,7 @@ describe('findPresetReferencesInSettings', () => {
         customParamsJson: '',
         showReasoningChain: false,
         requestReasoningChain: false,
+        streamIncludeUsage: true,
       },
     ]
     const refs = findPresetReferencesInSettings(
@@ -123,6 +124,7 @@ describe('findKeyReferencesInSettings', () => {
         customParamsJson: '',
         showReasoningChain: false,
         requestReasoningChain: false,
+        streamIncludeUsage: true,
       },
     ]
     const refs = findKeyReferencesInSettings('key-1', { presets }, 'key-1')

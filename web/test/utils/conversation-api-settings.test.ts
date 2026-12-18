@@ -16,6 +16,7 @@ const basePreset = {
   stream: true,
   showReasoningChain: false,
   requestReasoningChain: false,
+  streamIncludeUsage: true,
   contextLength: 1000,
   maxTokens: 100,
   temperature: 0.7,

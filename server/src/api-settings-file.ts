@@ -36,6 +36,8 @@ export interface ApiPreset {
   customParamsJson: string
   showReasoningChain: boolean
   requestReasoningChain: boolean
+  /** 流式时请求上游返回 usage（stream_options.include_usage）；缺省视为 true */
+  streamIncludeUsage: boolean
   linkedPromptPresetId?: string | null
   apiKeyId?: string | null
 }
@@ -122,6 +124,14 @@ function normalizeDocumentFromDisk(
     const withMeta: ApiPresetDisk = {
       ...(m as ApiPresetDisk),
       drySequenceBreakers: breakers,
+      showReasoningChain:
+        typeof m.showReasoningChain === 'boolean' ? m.showReasoningChain : true,
+      requestReasoningChain:
+        typeof m.requestReasoningChain === 'boolean'
+          ? m.requestReasoningChain
+          : false,
+      streamIncludeUsage:
+        typeof m.streamIncludeUsage === 'boolean' ? m.streamIncludeUsage : true,
       linkedPromptPresetId:
         typeof m.linkedPromptPresetId === 'string' &&
         m.linkedPromptPresetId.trim()

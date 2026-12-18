@@ -66,6 +66,7 @@ describe('conversation-api-settings', () => {
       customParamsJson: '',
       showReasoningChain: false,
       requestReasoningChain: false,
+      streamIncludeUsage: true,
       apiKeyId: null,
     }
     const merged = mergePresetWithChatBinding(preset, {

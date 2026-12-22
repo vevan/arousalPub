@@ -119,7 +119,7 @@ export function register(host: PluginWebHost) {
 }
 ```
 
-**表单字段 `type`**：`text`、`textarea`、`integer`、`radio`、`apiPreset`、`lorebook`、`checkboxGroup`；支持 `visibleWhen`（单条件或**数组 AND**）、`readOnly`、`persistent`、`skipKey` / `extraAction*` 等（见 `PluginFormDialogDef`）。`titleKeys` / `submitKeys` 为 **`Record<string, string>`**，按 `String(model.mode)` 查表（模式名由插件自定）。integer 可选 **`min` / `max`**。
+**表单字段 `type`**：`text`、`textarea`、`integer`、`radio`、`apiPreset`、`lorebook`、`checkboxGroup`；支持 `visibleWhen`（单条件或**数组 AND**）、`readOnly`、`persistent`、`skipKey` / `extraAction*` 等（见 `PluginFormDialogDef`）。`titleKeys` / `submitKeys` 为 **`Record<string, string>`**，按 `String(model.mode)` 查表（模式名由插件自定）。integer 可选 **`min` / `max`**。textarea 可选 **`rows` / `maxRows`**。弹窗可选 **`maxWidth` / `height`**（CSS 长度或 px 数字；`height` 时 textarea 铺满剩余高度）。
 
 **表单 Tab（可选）**：`tabs?: { id, labelKey, submitKey? }[]`，激活 id 存 `model[tabField]`（默认 `tab`）；`tabsVisible?: (model) => boolean` 按 mode 等隐藏。字段用 `visibleWhen: { field: 'tab', equals: '…' }` 切换。
 

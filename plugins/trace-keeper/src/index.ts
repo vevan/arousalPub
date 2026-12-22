@@ -477,6 +477,8 @@ function registerEditStateDialog(host: PluginHost): void {
     PLUGIN_ID,
     {
       titleKey: tKey(host, 'editStateDialogTitle'),
+      maxWidth: '80vw',
+      height: '80vh',
       fields: [
         {
           key: 'stateJson',

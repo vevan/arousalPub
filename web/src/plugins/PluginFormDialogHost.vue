@@ -116,6 +116,26 @@ watch(
   },
 )
 
+const dialogMaxWidth = computed(() => activeDef.value?.maxWidth ?? 640)
+
+const dialogHeight = computed(() => {
+  const h = activeDef.value?.height
+  if (h == null || h === '') return null
+  return typeof h === 'number' ? `${h}px` : String(h)
+})
+
+const dialogCardStyle = computed(() => {
+  const height = dialogHeight.value
+  if (!height) return undefined
+  return {
+    height,
+    display: 'flex',
+    flexDirection: 'column',
+  } as const
+})
+
+const fillTallTextarea = computed(() => Boolean(dialogHeight.value))
+
 const cancelLabel = computed(() => {
   const def = activeDef.value
   if (!def?.cancelKey) return t('settings.themeCancel')
@@ -261,12 +281,17 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
 <template>
   <v-dialog
     v-model="open"
-    max-width="640"
-    scrollable
+    :max-width="dialogMaxWidth"
+    :scrollable="!fillTallTextarea"
     :persistent="isPersistent"
     @click:outside="onDialogOutside"
   >
-    <v-card v-if="activeDef && pluginHost">
+    <v-card
+      v-if="activeDef && pluginHost"
+      :style="dialogCardStyle"
+      class="plugin-form-dialog__card"
+      :class="{ 'plugin-form-dialog__card--tall': fillTallTextarea }"
+    >
       <v-card-title class="text-h6">
         {{ dialogTitle }}
       </v-card-title>
@@ -292,12 +317,21 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
         </v-tab>
       </v-tabs>
       <v-divider />
-      <v-card-text class="pa-4 plugin-form-dialog__fields">
+      <v-card-text
+        class="pa-4 plugin-form-dialog__fields"
+        :class="{ 'plugin-form-dialog__fields--tall': fillTallTextarea }"
+      >
         <template
           v-for="row in visibleFields"
           :key="`${row.field.key}:${row.index}`"
         >
-          <div class="plugin-form-dialog__field">
+          <div
+            class="plugin-form-dialog__field"
+            :class="{
+              'plugin-form-dialog__field--fill':
+                fillTallTextarea && (row.field.type === 'textarea' || !row.field.type),
+            }"
+          >
             <v-radio-group
               v-if="row.field.type === 'radio' && row.field.options?.length"
               :model-value="fieldValue(row.field.key)"
@@ -408,13 +442,14 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
               v-else
               :model-value="fieldValue(row.field.key)"
               :label="t(row.field.labelKey)"
-              rows="3"
-              auto-grow
-              max-rows="12"
+              :rows="row.field.rows ?? 3"
+              :auto-grow="!fillTallTextarea"
+              :max-rows="fillTallTextarea ? undefined : (row.field.maxRows ?? 12)"
               variant="outlined"
               density="comfortable"
               hide-details="auto"
               :readonly="row.field.readOnly === true"
+              :class="{ 'plugin-form-dialog__textarea--fill': fillTallTextarea }"
               @update:model-value="setFieldValue(row.field.key, $event, row.field.readOnly)"
             />
           </div>
@@ -463,14 +498,53 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
 </template>
 
 <style scoped>
+.plugin-form-dialog__card--tall {
+  min-height: 0;
+}
+
 .plugin-form-dialog__fields {
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
 }
 
+.plugin-form-dialog__fields--tall {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
 .plugin-form-dialog__field {
   width: 100%;
+}
+
+.plugin-form-dialog__field--fill {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.plugin-form-dialog__textarea--fill {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.plugin-form-dialog__textarea--fill :deep(.v-input__control),
+.plugin-form-dialog__textarea--fill :deep(.v-field),
+.plugin-form-dialog__textarea--fill :deep(.v-field__field),
+.plugin-form-dialog__textarea--fill :deep(.v-field__input) {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 12rem;
+}
+
+.plugin-form-dialog__textarea--fill :deep(textarea) {
+  height: 100% !important;
+  min-height: 12rem;
+  resize: none;
 }
 
 .plugin-form-dialog__hint {

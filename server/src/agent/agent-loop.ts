@@ -5,6 +5,7 @@ import {
 import { runRegisteredTool } from './tool-registry.js'
 import {
   AGENT_MAX_STEPS_DEFAULT,
+  AGENT_PERSIST_USAGE_ROUND,
   clampAgentMaxSteps,
   type AgentLoopResult,
   type AgentLoopStepTrace,
@@ -182,8 +183,25 @@ export async function runAgentLoop(
   const steps: AgentLoopStepTrace[] = []
   let lastContent = ''
   let lastReasoning: string | undefined
+  /** 产出 lastContent 的那一轮 usage；锁定后不再被 write 步覆盖 */
+  let persistedPromptTokens: number | undefined
+  let persistedCompletionTokens: number | undefined
   /** 用户可见正文已锁定后，后续步的 content（meta 话术）不得覆盖落盘正文 */
   let userFacingContentLocked = false
+  const positiveTokens = (n: number | undefined): number | undefined =>
+    typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.round(n) : undefined
+  const notePersistedUsage = (turn: AssistantModelTurn): void => {
+    persistedPromptTokens = positiveTokens(turn.promptTokens)
+    persistedCompletionTokens = positiveTokens(turn.completionTokens)
+  }
+  const finish = (result: AgentLoopResult): AgentLoopResult => ({
+    ...result,
+    usageRound: AGENT_PERSIST_USAGE_ROUND,
+    ...(persistedPromptTokens ? { promptTokens: persistedPromptTokens } : {}),
+    ...(persistedCompletionTokens
+      ? { completionTokens: persistedCompletionTokens }
+      : {}),
+  })
   const resolveRequiredWriteToolNames = (): string[] => {
     const raw =
       typeof opts.requiredWriteToolNames === 'function'
@@ -200,7 +218,7 @@ export async function runAgentLoop(
 
   for (let stepIndex = 0; stepIndex < maxSteps; stepIndex++) {
     if (aborted(signal)) {
-      return {
+      return finish({
         ok: false,
         content: lastContent,
         reasoning: lastReasoning,
@@ -208,7 +226,7 @@ export async function runAgentLoop(
         steps,
         stopReason: 'cancelled',
         errorCode: 'cancelled',
-      }
+      })
     }
 
     // 图：先 settle start/node/branch/fork，再读 offer（防漏调 settle 落在 Settling 空 offer）
@@ -218,7 +236,7 @@ export async function runAgentLoop(
     {
       const faultAfterSettle = opts.pipelineFault?.()
       if (faultAfterSettle) {
-        return {
+        return finish({
           ok: false,
           content: lastContent,
           reasoning: lastReasoning,
@@ -227,11 +245,11 @@ export async function runAgentLoop(
           stopReason: 'graph_invalid',
           errorCode: 'graph_invalid',
           errorDetail: faultAfterSettle,
-        }
+        })
       }
     }
     if (opts.isBudgetExhausted?.()) {
-      return {
+      return finish({
         ok: false,
         content: lastContent,
         reasoning: lastReasoning,
@@ -240,7 +258,7 @@ export async function runAgentLoop(
         stopReason: 'max_steps',
         errorCode: 'max_steps',
         errorDetail: 'shared_step_budget_exhausted',
-      }
+      })
     }
 
     // 注意：resolveTools 返回 undefined 表示「本步不提供任何 tool」，不能用 ?? 回退到全量 tools
@@ -277,7 +295,7 @@ export async function runAgentLoop(
       })
     } catch (e) {
       if (aborted(signal)) {
-        return {
+        return finish({
           ok: false,
           content: lastContent,
           reasoning: lastReasoning,
@@ -285,12 +303,12 @@ export async function runAgentLoop(
           steps,
           stopReason: 'cancelled',
           errorCode: 'cancelled',
-        }
+        })
       }
       const detail = e instanceof Error ? e.message : String(e)
       const isUpstream =
         typeof detail === 'string' && /^upstream\s+\d+/.test(detail)
-      return {
+      return finish({
         ok: false,
         content: lastContent,
         reasoning: lastReasoning,
@@ -299,11 +317,11 @@ export async function runAgentLoop(
         stopReason: 'complete_error',
         errorCode: isUpstream ? 'upstream_error' : 'complete_error',
         errorDetail: detail.slice(0, 2000),
-      }
+      })
     }
 
     if (aborted(signal)) {
-      return {
+      return finish({
         ok: false,
         content: lastContent,
         reasoning: lastReasoning,
@@ -311,7 +329,7 @@ export async function runAgentLoop(
         steps,
         stopReason: 'cancelled',
         errorCode: 'cancelled',
-      }
+      })
     }
 
     const rawCalls = turn.toolCalls
@@ -337,6 +355,7 @@ export async function runAgentLoop(
     // 锁定前才采纳 content；锁定后忽略 write 步 meta（否则 persist 冲掉主泡）
     if (turn.content.trim() && !userFacingContentLocked) {
       lastContent = turn.content
+      notePersistedUsage(turn)
     }
     // 不因「tool_calls 里有 write 名」预锁：读步误夹且被 pipeline 拒绝时不得锁死泄漏正文。
     // write 成功后再锁（见下方工具循环后）；纯正文收尾在此锁定。
@@ -353,7 +372,7 @@ export async function runAgentLoop(
     if (!wantsTools || truncatedCalls.length === 0) {
       const fault = opts.pipelineFault?.()
       if (fault) {
-        return {
+        return finish({
           ok: false,
           content: lastContent,
           reasoning: lastReasoning,
@@ -362,14 +381,14 @@ export async function runAgentLoop(
           stopReason: 'graph_invalid',
           errorCode: 'graph_invalid',
           errorDetail: fault,
-        }
+        })
       }
       const stageMissing = (opts.missingStageRequired?.() ?? [])
         .map((n) => n.trim())
         .filter(Boolean)
       if (stageMissing.length > 0) {
         if (stepIndex >= maxSteps - 1) {
-          return {
+          return finish({
             ok: false,
             content: lastContent,
             reasoning: lastReasoning,
@@ -378,7 +397,7 @@ export async function runAgentLoop(
             stopReason: 'required_tools_missing',
             errorCode: 'required_tools_missing',
             errorDetail: stageMissing.join(','),
-          }
+          })
         }
         messages.push({
           role: 'assistant',
@@ -393,7 +412,7 @@ export async function runAgentLoop(
       const missing = missingRequired(opts.requiredToolNames, steps)
       if (missing.length > 0) {
         if (stepIndex >= maxSteps - 1) {
-          return {
+          return finish({
             ok: false,
             content: lastContent,
             reasoning: lastReasoning,
@@ -402,7 +421,7 @@ export async function runAgentLoop(
             stopReason: 'required_tools_missing',
             errorCode: 'required_tools_missing',
             errorDetail: missing.join(','),
-          }
+          })
         }
         messages.push({
           role: 'assistant',
@@ -422,7 +441,7 @@ export async function runAgentLoop(
         )
         if (missingWrite.length > 0) {
           if (stepIndex >= maxSteps - 1) {
-            return {
+            return finish({
               ok: false,
               content: lastContent || turn.content,
               reasoning: lastReasoning,
@@ -431,7 +450,7 @@ export async function runAgentLoop(
               stopReason: 'required_write_tools_missing',
               errorCode: 'required_write_tools_missing',
               errorDetail: missingWrite.join(','),
-            }
+            })
           }
           userFacingContentLocked = true
           opts.onProgress?.({
@@ -453,7 +472,7 @@ export async function runAgentLoop(
       // 图游标未到 end：禁止因可选 tool 被跳过而提前 final
       if (opts.isPipelineComplete && !opts.isPipelineComplete()) {
         if (stepIndex >= maxSteps - 1) {
-          return {
+          return finish({
             ok: false,
             content: lastContent,
             reasoning: lastReasoning,
@@ -462,7 +481,7 @@ export async function runAgentLoop(
             stopReason: 'max_steps',
             errorCode: 'graph_incomplete',
             errorDetail: 'pipeline_cursor_not_at_end',
-          }
+          })
         }
         messages.push({
           role: 'assistant',
@@ -492,14 +511,14 @@ export async function runAgentLoop(
         finishReason: turn.finishReason,
         usedTools,
       })
-      return {
+      return finish({
         ok: true,
         content: finalContent,
         reasoning: lastReasoning,
         messages,
         steps,
         stopReason: 'final',
-      }
+      })
     }
 
     opts.onProgress?.({
@@ -517,7 +536,7 @@ export async function runAgentLoop(
     for (let ti = 0; ti < truncatedCalls.length; ti++) {
       const tc = truncatedCalls[ti]!
       if (aborted(signal)) {
-        return {
+        return finish({
           ok: false,
           content: lastContent,
           reasoning: lastReasoning,
@@ -525,7 +544,7 @@ export async function runAgentLoop(
           steps,
           stopReason: 'cancelled',
           errorCode: 'cancelled',
-        }
+        })
       }
       const executed = await executeTool(
         tc.function.name,
@@ -543,7 +562,7 @@ export async function runAgentLoop(
           tool: { ...toolTrace },
         })
         if (executed.code === 'cancelled' || aborted(signal)) {
-          return {
+          return finish({
             ok: false,
             content: lastContent,
             reasoning: lastReasoning,
@@ -551,7 +570,7 @@ export async function runAgentLoop(
             steps,
             stopReason: 'cancelled',
             errorCode: 'cancelled',
-          }
+          })
         }
         // 回灌错误，让模型继续（不再整轮失败）
         messages.push({
@@ -610,7 +629,7 @@ export async function runAgentLoop(
     {
       const faultAfterTools = opts.pipelineFault?.()
       if (faultAfterTools) {
-        return {
+        return finish({
           ok: false,
           content: lastContent,
           reasoning: lastReasoning,
@@ -619,7 +638,7 @@ export async function runAgentLoop(
           stopReason: 'graph_invalid',
           errorCode: 'graph_invalid',
           errorDetail: faultAfterTools,
-        }
+        })
       }
     }
 
@@ -628,7 +647,7 @@ export async function runAgentLoop(
     if (opts.isPipelineComplete?.()) {
       const missingReq = missingRequired(opts.requiredToolNames, steps)
       if (missingReq.length > 0) {
-        return {
+        return finish({
           ok: false,
           content: lastContent,
           reasoning: lastReasoning,
@@ -637,14 +656,14 @@ export async function runAgentLoop(
           stopReason: 'required_tools_missing',
           errorCode: 'required_tools_missing',
           errorDetail: missingReq.join(','),
-        }
+        })
       }
       const missingWrite = missingRequiredSuccessful(
         resolveRequiredWriteToolNames(),
         steps,
       )
       if (missingWrite.length > 0) {
-        return {
+        return finish({
           ok: false,
           content: lastContent,
           reasoning: lastReasoning,
@@ -653,7 +672,7 @@ export async function runAgentLoop(
           stopReason: 'required_write_tools_missing',
           errorCode: 'required_write_tools_missing',
           errorDetail: missingWrite.join(','),
-        }
+        })
       }
       const usedTools = calledToolNames(steps).size > 0
       opts.onProgress?.({
@@ -663,20 +682,20 @@ export async function runAgentLoop(
         finishReason: 'stop',
         usedTools,
       })
-      return {
+      return finish({
         ok: true,
         content: lastContent,
         reasoning: lastReasoning,
         messages,
         steps,
         stopReason: 'final',
-      }
+      })
     }
   }
 
   const missingAtCap = missingRequired(opts.requiredToolNames, steps)
   if (missingAtCap.length > 0) {
-    return {
+    return finish({
       ok: false,
       content: lastContent,
       reasoning: lastReasoning,
@@ -685,7 +704,7 @@ export async function runAgentLoop(
       stopReason: 'required_tools_missing',
       errorCode: 'required_tools_missing',
       errorDetail: missingAtCap.join(','),
-    }
+    })
   }
   if (lastContent.trim()) {
     const missingWriteAtCap = missingRequiredSuccessful(
@@ -693,7 +712,7 @@ export async function runAgentLoop(
       steps,
     )
     if (missingWriteAtCap.length > 0) {
-      return {
+      return finish({
         ok: false,
         content: lastContent,
         reasoning: lastReasoning,
@@ -702,11 +721,11 @@ export async function runAgentLoop(
         stopReason: 'required_write_tools_missing',
         errorCode: 'required_write_tools_missing',
         errorDetail: missingWriteAtCap.join(','),
-      }
+      })
     }
   }
 
-  return {
+  return finish({
     ok: false,
     content: lastContent,
     reasoning: lastReasoning,
@@ -715,5 +734,5 @@ export async function runAgentLoop(
     stopReason: 'max_steps',
     errorCode: 'max_steps',
     errorDetail: `exceeded maxSteps=${maxSteps}`,
-  }
+  })
 }

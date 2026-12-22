@@ -40,7 +40,18 @@ export interface AssistantModelTurn {
   reasoning?: string
   toolCalls: AgentToolCall[]
   finishReason: AgentFinishReason
+  /** 本轮上游 usage.prompt_tokens；缺省表示上游未给 */
+  promptTokens?: number
+  /** 本轮上游 usage.completion_tokens；缺省表示上游未给 */
+  completionTokens?: number
 }
+
+/**
+ * 落盘用量取自产出最终用户可见正文的那一轮上游调用。
+ * 后续 write 步若不再改主泡正文，不得改用那些轮的 usage。
+ */
+export const AGENT_PERSIST_USAGE_ROUND = 'persisted_content_round' as const
+export type AgentPersistUsageRound = typeof AGENT_PERSIST_USAGE_ROUND
 
 export type AgentLoopStopReason =
   | 'final'
@@ -83,6 +94,10 @@ export interface AgentLoopResult {
   stopReason: AgentLoopStopReason
   errorCode?: string
   errorDetail?: string
+  /** 见 AGENT_PERSIST_USAGE_ROUND */
+  usageRound?: AgentPersistUsageRound
+  promptTokens?: number
+  completionTokens?: number
 }
 
 export const AGENT_MAX_STEPS_DEFAULT = 12

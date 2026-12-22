@@ -42,6 +42,21 @@ describe('parseTraceKeeperJson', () => {
     assert.equal(parseLlmTraceKeeperJson('{"scene":{"location":"ro'), null)
     assert.equal(parseLlmTraceKeeperJson('{'), null)
     assert.equal(parseLlmTraceKeeperJson('{"x":"ab'), null)
+    assert.equal(parseLlmTraceKeeperJson('{"items":[1,2,3}'), null)
+    assert.equal(parseLlmTraceKeeperJson('{"note":"hello}'), null)
+  })
+
+  it('rejects repair that invents missing values or changes literal types', () => {
+    assert.equal(parseLlmTraceKeeperJson('{"hp": 10, "max": }'), null)
+    assert.equal(parseLlmTraceKeeperJson('{"a":1, "b":}'), null)
+    assert.equal(parseLlmTraceKeeperJson('{"x": 01}'), null)
+    assert.equal(parseLlmTraceKeeperJson('{"a": NaN}'), null)
+    assert.equal(parseLlmTraceKeeperJson('{"a": undefined}'), null)
+  })
+
+  it('still repairs format-only JSON without changing values', () => {
+    assert.deepEqual(parseLlmTraceKeeperJson('{a:1}'), { a: 1 })
+    assert.deepEqual(parseLlmTraceKeeperJson('```json\n{"a":1}\n```'), { a: 1 })
   })
 
   it('rejects arrays and non-objects', () => {
@@ -206,6 +221,13 @@ describe('inspectAssistantTraceJson / rewriteAssistantTraceBlocks', () => {
     )
     assert.deepEqual(out.state, { x: 1 })
     assert.equal(out.content, 'n<ex-trace-keeper>{"x":1}</ex-trace-keeper>')
+  })
+
+  it('rewriteAssistantTraceBlocks does not silently accept invented nulls', () => {
+    const raw = 'n<ex-trace-keeper>{"hp": 10, "max": }</ex-trace-keeper>'
+    const out = rewriteAssistantTraceBlocks(raw, true)
+    assert.equal(out.state, null)
+    assert.equal(out.content, raw)
   })
 
   it('rewriteAssistantTraceBlocks clears state when any block stays invalid', () => {

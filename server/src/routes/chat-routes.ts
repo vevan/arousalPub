@@ -2259,6 +2259,14 @@ export function registerChatRoutes(app: FastifyInstance): void {
       ): AgentAudit => ({
         stopReason: result.stopReason,
         toolsOffered: result.toolsOffered,
+        usageRound: result.usageRound ?? 'persisted_content_round',
+        ...(typeof result.promptTokens === 'number' && result.promptTokens > 0
+          ? { promptTokens: result.promptTokens }
+          : {}),
+        ...(typeof result.completionTokens === 'number' &&
+        result.completionTokens > 0
+          ? { completionTokens: result.completionTokens }
+          : {}),
         steps: result.steps.map((s) => ({
           stepIndex: s.stepIndex,
           finishReason: s.finishReason,
@@ -2396,6 +2404,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
               upstreamStartedAt,
               responseHeadersAt: streamEndedAt,
               streamEndedAt,
+              completionTokensUpstream: result.completionTokens,
               assistantContent: result.content,
               assistantReasoning: reasoningForPersist,
               model,
@@ -2408,6 +2417,8 @@ export function registerChatRoutes(app: FastifyInstance): void {
             assistantReasoning: reasoningForPersist,
             durationMs: Math.round(streamEndedAt - upstreamStartedAt),
             estimatedTokens: persistParams.estimatedTokens,
+            promptTokens: result.promptTokens,
+            completionTokens: result.completionTokens,
             performanceAudit,
             agentAudit,
             isCancelled: isUserCancelled,

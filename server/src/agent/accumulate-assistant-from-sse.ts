@@ -33,6 +33,8 @@ export async function accumulateAssistantTurnFromSse(
   let content = ''
   let reasoning = ''
   let finishReasonRaw: string | undefined
+  let promptTokens: number | undefined
+  let completionTokens: number | undefined
   const tools = new ToolCallAccumulator()
   const onDelta = opts?.onDelta
 
@@ -43,6 +45,8 @@ export async function accumulateAssistantTurnFromSse(
     if (d.reasoning) reasoning += d.reasoning
     if (d.toolCallsDelta !== undefined) tools.applyDeltaToolCalls(d.toolCallsDelta)
     if (d.finishReason) finishReasonRaw = d.finishReason
+    if (d.promptTokens) promptTokens = d.promptTokens
+    if (d.completionTokens) completionTokens = d.completionTokens
     onDelta?.({
       ...(d.text ? { text: d.text } : {}),
       ...(d.reasoning ? { reasoning: d.reasoning } : {}),
@@ -86,5 +90,7 @@ export async function accumulateAssistantTurnFromSse(
     reasoning: r || undefined,
     toolCalls,
     finishReason: mapFinish(finishReasonRaw, toolCalls.length > 0),
+    ...(promptTokens ? { promptTokens } : {}),
+    ...(completionTokens ? { completionTokens } : {}),
   }
 }

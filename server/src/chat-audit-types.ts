@@ -178,6 +178,13 @@ export interface AgentAudit {
   /** 本轮出站提供给模型的 tool 名 */
   toolsOffered?: string[]
   steps: AgentAuditStep[]
+  /**
+   * 落盘 prompt/completion 用量取自哪一轮。
+   * `persisted_content_round`：产出最终用户可见正文的那一轮上游调用。
+   */
+  usageRound?: 'persisted_content_round'
+  promptTokens?: number
+  completionTokens?: number
 }
 
 export interface ChatAuditEntry {

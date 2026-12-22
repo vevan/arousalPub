@@ -85,4 +85,24 @@ describe('accumulateAssistantTurnFromSse', () => {
     assert.equal(turn.toolCalls[0]?.function.name, 'fixture_echo')
     assert.equal(turn.toolCalls[0]?.function.arguments, '{"text":"x"}')
   })
+
+  it('keeps prompt and completion tokens from the usage chunk', async () => {
+    const lines = [
+      'data: {"choices":[{"delta":{"content":"hello"}}]}\n\n',
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
+      'data: {"choices":[],"usage":{"prompt_tokens":120,"completion_tokens":8}}\n\n',
+      'data: [DONE]\n\n',
+    ]
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const enc = new TextEncoder()
+        for (const line of lines) controller.enqueue(enc.encode(line))
+        controller.close()
+      },
+    })
+    const turn = await accumulateAssistantTurnFromSse(stream)
+    assert.equal(turn.content, 'hello')
+    assert.equal(turn.promptTokens, 120)
+    assert.equal(turn.completionTokens, 8)
+  })
 })

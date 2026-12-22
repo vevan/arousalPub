@@ -1,3 +1,7 @@
+import {
+  extractCompletionTokens,
+  extractPromptTokens,
+} from '../chat-usage.js'
 import type {
   AgentFinishReason,
   AgentToolCall,
@@ -92,10 +96,14 @@ export function extractAssistantModelTurn(json: unknown): AssistantModelTurn {
     if (rs.trim()) reasoning = rs.trim()
   }
   const finishReason = normalizeFinishReason(choice.finish_reason, toolCalls.length > 0)
+  const promptTokens = extractPromptTokens(json)
+  const completionTokens = extractCompletionTokens(json)
   return {
     content,
     reasoning,
     toolCalls,
     finishReason,
+    ...(promptTokens ? { promptTokens } : {}),
+    ...(completionTokens ? { completionTokens } : {}),
   }
 }

@@ -65,6 +65,48 @@ export function loadDevConfig() {
   return { serverPort, webPort, startCountdownSeconds, repoRoot: REPO_ROOT }
 }
 
+/** 监听地址：环境变量 HOST > config.yaml host > 0.0.0.0（与 server resolveListenHost 一致） */
+export function resolveListenHost() {
+  const fromEnv = process.env.HOST?.trim()
+  if (fromEnv) return fromEnv
+  const cfg = readConfigFile()
+  const fromCfg = typeof cfg.host === 'string' ? cfg.host.trim() : ''
+  if (fromCfg) return fromCfg
+  return '0.0.0.0'
+}
+
+function stripHostBrackets(host) {
+  const h = String(host ?? '').trim()
+  if (h.startsWith('[') && h.endsWith(']')) return h.slice(1, -1)
+  return h
+}
+
+function isWildcardListenHost(host) {
+  const h = stripHostBrackets(host)
+  return h === '0.0.0.0' || h === '::'
+}
+
+/** 探测用 host：通配监听回退到对应回环地址 */
+export function probeHostForListen(listenHost) {
+  const h = stripHostBrackets(listenHost)
+  if (h === '::') return '::1'
+  if (h === '0.0.0.0' || !h) return '127.0.0.1'
+  return h
+}
+
+/** 启动后打印的 URL，与真实监听 host 对齐；通配地址用回环 */
+export function publicUrlForListen(listenHost, port) {
+  const probe = probeHostForListen(listenHost)
+  const display = isWildcardListenHost(listenHost)
+    ? probe === '::1'
+      ? '[::1]'
+      : '127.0.0.1'
+    : probe.includes(':')
+      ? `[${probe}]`
+      : probe
+  return `http://${display}:${port}/`
+}
+
 /** 数据目录：环境变量 DATA_DIR > config.yaml dataDir > 仓库 data/ */
 export function resolveDataDir() {
   const fromEnv = process.env.DATA_DIR?.trim()

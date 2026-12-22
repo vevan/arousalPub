@@ -62,6 +62,21 @@ describe('extractAssistantModelTurn', () => {
     assert.equal(turn.toolCalls[0]?.function.name, 'fixture_echo')
     assert.equal(turn.content, '')
   })
+
+  it('reads prompt and completion tokens from non-stream usage', () => {
+    const turn = extractAssistantModelTurn({
+      choices: [
+        {
+          finish_reason: 'stop',
+          message: { role: 'assistant', content: 'ok' },
+        },
+      ],
+      usage: { prompt_tokens: 44, completion_tokens: 6 },
+    })
+    assert.equal(turn.content, 'ok')
+    assert.equal(turn.promptTokens, 44)
+    assert.equal(turn.completionTokens, 6)
+  })
 })
 
 describe('ToolCallAccumulator', () => {
@@ -129,6 +144,7 @@ describe('runAgentLoop', () => {
     assert.equal(result.stopReason, 'final')
     assert.equal(result.content, 'final-ok')
     assert.equal(result.steps.length, 2)
+    assert.equal(result.usageRound, 'persisted_content_round')
     const toolMsg = result.messages.find((m) => m.role === 'tool')
     assert.ok(toolMsg)
     assert.match(String(toolMsg?.content), /"echo"/)
@@ -406,12 +422,16 @@ describe('runAgentLoop', () => {
             content: 'user-facing reply',
             toolCalls: [],
             finishReason: 'stop',
+            promptTokens: 30,
+            completionTokens: 4,
           }
         }
         if (step === 2) {
           return {
             // 弱模型常在 write 步输出 meta 短句；不得覆盖已锁定正文
             content: 'The scene has been recorded and the tracker updated.',
+            promptTokens: 90,
+            completionTokens: 12,
             toolCalls: [
               {
                 id: 'call_1',
@@ -429,11 +449,16 @@ describe('runAgentLoop', () => {
           content: 'another meta line',
           toolCalls: [],
           finishReason: 'stop',
+          promptTokens: 99,
+          completionTokens: 3,
         }
       },
     })
     assert.equal(result.ok, true)
     assert.equal(result.content, 'user-facing reply')
+    assert.equal(result.usageRound, 'persisted_content_round')
+    assert.equal(result.promptTokens, 30)
+    assert.equal(result.completionTokens, 4)
     assert.ok(step >= 3)
     assert.ok(
       result.steps.some((s) => s.toolNames?.includes('fixture_echo')),

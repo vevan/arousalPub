@@ -44,6 +44,8 @@ export interface ApiPreset extends ApiSettingsSnapshot {
   linkedPromptPresetId?: string | null
   /** 引用的 API Key 别名条目 id；null/缺省表示直接使用 apiKey 字段 */
   apiKeyId?: string | null
+  /** 缺省视为 true：开启后保存与出站都要求有效 Key */
+  useApiKeyAuth?: boolean
   /** GET /api/settings 返回：服务端是否已配置密钥 */
   keyConfigured?: boolean
 }
@@ -105,6 +107,7 @@ function normalizePreset(p: ApiPreset): ApiPreset {
     drySequenceBreakers: normalizeDrySequenceBreakers(p.drySequenceBreakers),
     linkedPromptPresetId: link,
     apiKeyId: keyId,
+    useApiKeyAuth: p.useApiKeyAuth !== false,
     showReasoningChain:
       typeof p.showReasoningChain === 'boolean' ? p.showReasoningChain : true,
     requestReasoningChain:
@@ -133,6 +136,7 @@ export const useConnectionStore = defineStore('connection', () => {
   const alias = ref('')
   const baseUrl = ref('https://api.openai.com/v1')
   const apiKey = ref('')
+  const useApiKeyAuth = ref(true)
   const model = ref('gpt-4o-mini')
 
   const contextLength = ref<number | null>(null)
@@ -181,6 +185,7 @@ export const useConnectionStore = defineStore('connection', () => {
       drySequenceBreakers: [...p.drySequenceBreakers],
       linkedPromptPresetId: p.linkedPromptPresetId ?? null,
       apiKeyId: p.apiKeyId ?? null,
+      useApiKeyAuth: p.useApiKeyAuth !== false,
       keyConfigured: Boolean(p.keyConfigured),
     }
   }
@@ -209,6 +214,7 @@ export const useConnectionStore = defineStore('connection', () => {
     streamIncludeUsage: boolean
     linkedPromptPresetId: string | null
     apiKeyId: string | null
+    useApiKeyAuth: boolean
   }): string {
     return JSON.stringify(input)
   }
@@ -238,6 +244,7 @@ export const useConnectionStore = defineStore('connection', () => {
       streamIncludeUsage: p.streamIncludeUsage,
       linkedPromptPresetId: p.linkedPromptPresetId ?? null,
       apiKeyId: p.apiKeyId ?? null,
+      useApiKeyAuth: p.useApiKeyAuth !== false,
     })
   }
 
@@ -268,6 +275,7 @@ export const useConnectionStore = defineStore('connection', () => {
       streamIncludeUsage: snap.streamIncludeUsage,
       linkedPromptPresetId: linkedPromptPresetId.value ?? null,
       apiKeyId: apiKeyId.value ?? null,
+      useApiKeyAuth: useApiKeyAuth.value,
     })
   }
 
@@ -288,6 +296,7 @@ export const useConnectionStore = defineStore('connection', () => {
     const d = defaultPresetFields()
     linkedPromptPresetId.value = null
     apiKeyId.value = null
+    useApiKeyAuth.value = true
     alias.value = d.alias
     baseUrl.value = d.baseUrl
     apiKey.value = d.apiKey
@@ -334,13 +343,7 @@ export const useConnectionStore = defineStore('connection', () => {
     apiKey.value = ''
     if (!panelBaselineReady.value) return
     const restored: ApiPreset[] = Object.values(lastServerPresets.value).map(
-      (p) => {
-        const live = presets.value.find((x) => x.id === p.id)
-        return clonePresetBaseline({
-          ...p,
-          keyConfigured: live?.keyConfigured ?? p.keyConfigured,
-        })
-      },
+      (p) => clonePresetBaseline({ ...p }),
     )
     if (restored.length === 0) {
       presets.value = []
@@ -368,16 +371,30 @@ export const useConnectionStore = defineStore('connection', () => {
   }
 
   const isApiKeyConfigured = computed(() => {
-    if (apiKeyDraftDirty.value && apiKey.value.trim()) return true
-    const id = editingPresetId.value
-    const p = id ? presets.value.find((x) => x.id === id) : null
-    if (p?.keyConfigured) return true
-    if (apiKeyId.value) {
+    if (apiKeyDraftDirty.value) return Boolean(apiKey.value.trim())
+    const formKeyId =
+      typeof apiKeyId.value === 'string' && apiKeyId.value.trim()
+        ? apiKeyId.value.trim()
+        : null
+    const editingId = editingPresetId.value
+    const saved = editingId ? lastServerPresets.value[editingId] ?? null : null
+    if (formKeyId) {
+      if (
+        saved &&
+        (saved.apiKeyId ?? null) === formKeyId &&
+        saved.keyConfigured
+      ) {
+        return true
+      }
       const keychain = useApiKeysStore()
-      const entry = keychain.findById(apiKeyId.value)
-      if (entry?.keyConfigured) return true
+      const entry = keychain.findById(formKeyId)
+      return Boolean(entry?.keyConfigured)
     }
-    return false
+    const savedKeyId =
+      saved && typeof saved.apiKeyId === 'string' && saved.apiKeyId.trim()
+        ? saved.apiKeyId.trim()
+        : null
+    return Boolean(saved && !savedKeyId && saved.keyConfigured)
   })
 
   const presetSelectItems = computed(() =>
@@ -497,6 +514,7 @@ export const useConnectionStore = defineStore('connection', () => {
     apiKeyDraftDirty.value = false
     linkedPromptPresetId.value = p.linkedPromptPresetId ?? null
     apiKeyId.value = p.apiKeyId ?? null
+    useApiKeyAuth.value = p.useApiKeyAuth !== false
   }
 
   /** 将当前表单写回编辑中的预设条目 */
@@ -510,7 +528,6 @@ export const useConnectionStore = defineStore('connection', () => {
         ? apiKeyId.value
         : null
     const snap = snapshot()
-    const prev = presets.value[i]
     const nextPreset: ApiPreset = {
       id,
       ...snap,
@@ -521,9 +538,8 @@ export const useConnectionStore = defineStore('connection', () => {
           ? null
           : String(linkedPromptPresetId.value),
       apiKeyId: kid,
-      keyConfigured: apiKeyDraftDirty.value
-        ? snap.apiKey.trim().length > 0
-        : (prev.keyConfigured ?? false),
+      useApiKeyAuth: useApiKeyAuth.value,
+      keyConfigured: isApiKeyConfigured.value,
     }
     presets.value[i] = nextPreset
   }
@@ -587,6 +603,7 @@ export const useConnectionStore = defineStore('connection', () => {
       alias: `Preset ${presets.value.length + 1}`,
       linkedPromptPresetId: null,
       apiKeyId: null,
+      useApiKeyAuth: true,
     }
     presets.value.push(p)
     editingPresetId.value = id
@@ -703,6 +720,7 @@ export const useConnectionStore = defineStore('connection', () => {
           ...(apiKeyDraftDirty.value && apiKey.value.trim()
             ? { apiKey: apiKey.value.trim() }
             : { apiKeyId: apiKeyId.value }),
+          useApiKeyAuth: useApiKeyAuth.value,
         }),
       },
     )
@@ -896,6 +914,7 @@ export const useConnectionStore = defineStore('connection', () => {
     if (opts.includeBaseUrl) apiPreset.baseUrl = snap.baseUrl
     if (opts.includeApiKey) apiPreset.apiKey = snap.apiKey
     if (cur.apiKeyId) apiPreset.apiKeyId = cur.apiKeyId
+    apiPreset.useApiKeyAuth = useApiKeyAuth.value
     const doc: Record<string, unknown> = {
       schema: API_PRESET_EXPORT_SCHEMA,
       exportedAt: new Date().toISOString(),
@@ -968,6 +987,7 @@ export const useConnectionStore = defineStore('connection', () => {
       apiKey: importKeyId ? '' : merged.apiKey,
       linkedPromptPresetId: linkedId,
       apiKeyId: importKeyId,
+      useApiKeyAuth: rawAp.useApiKeyAuth !== false,
     }
     presets.value.push(next)
     editingPresetId.value = id
@@ -995,7 +1015,11 @@ export const useConnectionStore = defineStore('connection', () => {
       activePresetId: globalId,
       presets: presets.value.map((p) => {
         const row: Record<string, unknown> = { ...p }
-        if (p.id === editingId && apiKeyDraftDirty.value) {
+        if (
+          p.useApiKeyAuth !== false &&
+          p.id === editingId &&
+          apiKeyDraftDirty.value
+        ) {
           row.apiKey = apiKey.value
         } else {
           delete row.apiKey
@@ -1061,9 +1085,25 @@ export const useConnectionStore = defineStore('connection', () => {
     return loadSettingsInflight
   }
 
+  function presetHasUsableApiKey(p: ApiPreset): boolean {
+    if (p.id === editingPresetId.value) return isApiKeyConfigured.value
+    return Boolean(p.keyConfigured)
+  }
+
+  function assertPresetsApiKeyAuthForSave(): void {
+    syncFormToActivePreset()
+    for (const p of presets.value) {
+      if (p.useApiKeyAuth === false) continue
+      if (!presetHasUsableApiKey(p)) {
+        throw new Error(translateApiError('api_key_auth_required'))
+      }
+    }
+  }
+
   async function saveToServer(opts?: {
     globalPresetId?: string
   }): Promise<void> {
+      assertPresetsApiKeyAuthForSave()
       const body = documentPayload(opts)
       const res = await fetch('/api/settings', {
         method: 'PUT',
@@ -1086,18 +1126,10 @@ export const useConnectionStore = defineStore('connection', () => {
         activePresetId.value = body.activePresetId
       }
       if (apiKeyDraftDirty.value) {
-        const eid = editingPresetId.value
-        const idx = presets.value.findIndex((p) => p.id === eid)
-        if (idx >= 0) {
-          presets.value[idx] = {
-            ...presets.value[idx],
-            keyConfigured: apiKey.value.trim().length > 0,
-          }
-        }
         apiKey.value = ''
         apiKeyDraftDirty.value = false
       }
-      captureServerPanelBaseline()
+      await loadFromServer()
   }
 
   function clearSessionData(): void {
@@ -1121,6 +1153,7 @@ export const useConnectionStore = defineStore('connection', () => {
     alias,
     baseUrl,
     apiKey,
+    useApiKeyAuth,
     model,
     contextLength,
     maxTokens,

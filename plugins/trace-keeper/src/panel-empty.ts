@@ -155,14 +155,15 @@ function resolveCurrentTurnEmptyReason(
   turn: TurnViewRef,
   epoch: number,
   segmentIndex: number,
-  repairLlmJson = true,
+  _repairLlmJson = true,
 ): { reason: PanelEmptyReason; detail?: string } {
   if (detectInvalidPluginState(turn, epoch, segmentIndex)) {
     return { reason: 'invalid_state' }
   }
   const diagnosis = diagnoseAssistantTrace(
     activeReceiveContent(turn, segmentIndex),
-    { repair: repairLlmJson },
+    // 落盘后正文应已与快照同源；严格诊断，避免「可 repair 但用户选了仅保存」被当成有效
+    { repair: false },
   )
   const reason = diagnosisToReason(diagnosis)
   const detail =
@@ -180,7 +181,7 @@ export function resolvePanelView(
   epoch: number,
   pinned: PinnedTraceView | null,
   isSeparateRegenerating = false,
-  repairLlmJson = true,
+  _repairLlmJson = true,
 ): PanelViewResolved {
   if (turns.length === 0) {
     return {
@@ -338,7 +339,7 @@ export function resolvePanelView(
     viewingTurn,
     epoch,
     viewingSegmentIndex,
-    repairLlmJson,
+    _repairLlmJson,
   )
   return {
     kind: 'empty',

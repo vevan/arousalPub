@@ -70,7 +70,6 @@ memory_settings_requires_field
 memory_top_k_number
 messages_item_role_content
 messages_required_nonempty
-missing_api_key
 missing_assistant_content
 missing_avatar_field
 missing_confirm_username

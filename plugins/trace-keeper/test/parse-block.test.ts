@@ -3,9 +3,11 @@ import assert from 'node:assert/strict'
 import {
   diagnoseAssistantTrace,
   extractTraceKeeperState,
+  inspectAssistantTraceJson,
   normalizePatchState,
   parseLlmTraceKeeperJson,
   parseTraceKeeperJson,
+  rewriteAssistantTraceBlocks,
   upsertTraceKeeperBlockInAssistant,
 } from '../src/parse-block.js'
 
@@ -36,12 +38,18 @@ describe('parseTraceKeeperJson', () => {
     assert.equal(parseLlmTraceKeeperJson('{not json}'), null)
   })
 
+  it('rejects truncated JSON even with repair', () => {
+    assert.equal(parseLlmTraceKeeperJson('{"scene":{"location":"ro'), null)
+    assert.equal(parseLlmTraceKeeperJson('{'), null)
+    assert.equal(parseLlmTraceKeeperJson('{"x":"ab'), null)
+  })
+
   it('rejects arrays and non-objects', () => {
     assert.equal(parseLlmTraceKeeperJson('[1]'), null)
     assert.equal(parseLlmTraceKeeperJson('"x"'), null)
   })
 
-  it('rejects repaired output over MAX_STATE_BYTES', () => {
+  it('rejects input over MAX_STATE_BYTES before repair', () => {
     // 超大输入在 repair 前就被 trim 体积门挡住
     const huge = `{"x":"${'a'.repeat(70_000)}"}`
     assert.equal(parseLlmTraceKeeperJson(huge), null)
@@ -106,12 +114,12 @@ describe('diagnoseAssistantTrace', () => {
     )
   })
 
-  it('valid_json when later block is valid even if earlier invalid', () => {
+  it('json_parse_failed when any non-empty block stays invalid', () => {
     assert.equal(
       diagnoseAssistantTrace(
         '<ex-trace-keeper>{bad}</ex-trace-keeper><ex-trace-keeper>{"ok":1}</ex-trace-keeper>',
       ).kind,
-      'valid_json',
+      'json_parse_failed',
     )
   })
 })
@@ -155,5 +163,56 @@ describe('upsertTraceKeeperBlockInAssistant', () => {
       }),
       '<ex-trace-keeper>{"b":2}</ex-trace-keeper>',
     )
+  })
+})
+
+describe('inspectAssistantTraceJson / rewriteAssistantTraceBlocks', () => {
+  it('ok when no block or strict json', () => {
+    assert.deepEqual(inspectAssistantTraceJson('hello', true), { status: 'ok' })
+    assert.deepEqual(
+      inspectAssistantTraceJson(
+        'a<ex-trace-keeper>{"x":1}</ex-trace-keeper>',
+        true,
+      ),
+      { status: 'ok' },
+    )
+  })
+
+  it('invalid trailing comma is repairable when repair on', () => {
+    const raw = 'a<ex-trace-keeper>{"x":1,}</ex-trace-keeper>'
+    const inspected = inspectAssistantTraceJson(raw, true)
+    assert.equal(inspected.status, 'invalid')
+    if (inspected.status === 'invalid') {
+      assert.equal(inspected.repairable, true)
+      assert.equal(
+        inspected.repairedContent,
+        'a<ex-trace-keeper>{"x":1}</ex-trace-keeper>',
+      )
+    }
+  })
+
+  it('invalid trailing comma is not repairable when repair off', () => {
+    const inspected = inspectAssistantTraceJson(
+      'a<ex-trace-keeper>{"x":1,}</ex-trace-keeper>',
+      false,
+    )
+    assert.deepEqual(inspected, { status: 'invalid', repairable: false })
+  })
+
+  it('rewriteAssistantTraceBlocks repairs and canonicalizes', () => {
+    const out = rewriteAssistantTraceBlocks(
+      'n<ex-trace-keeper>{"x":1,}</ex-trace-keeper>',
+      true,
+    )
+    assert.deepEqual(out.state, { x: 1 })
+    assert.equal(out.content, 'n<ex-trace-keeper>{"x":1}</ex-trace-keeper>')
+  })
+
+  it('rewriteAssistantTraceBlocks clears state when any block stays invalid', () => {
+    const raw =
+      'a<ex-trace-keeper>{"x":1}</ex-trace-keeper>b<ex-trace-keeper>{bad}</ex-trace-keeper>'
+    const out = rewriteAssistantTraceBlocks(raw, false)
+    assert.equal(out.state, null)
+    assert.equal(out.content, raw)
   })
 })

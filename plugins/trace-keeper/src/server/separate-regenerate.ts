@@ -6,8 +6,8 @@ import {
   trackerEpochFromSettings,
 } from '../bundle-resolve.js'
 import {
-  extractTraceKeeperState,
   parseLlmTraceKeeperJson,
+  rewriteAssistantTraceBlocks,
   stripTraceKeeperBlocks,
   upsertTraceKeeperBlockInAssistant,
 } from '../parse-block.js'
@@ -194,10 +194,10 @@ export async function regenerateSeparateState(
   }
 
   const repair = repairLlmJsonEnabled(userSettings)
-  // 优先整段 JSON；若模型仍包了 <ex-trace-keeper> 块则回退提取
+  // 优先整段 JSON；若模型仍包了块，则与 Together 同一套 rewrite：任一非空块无效则整段失败
+  const rewritten = rewriteAssistantTraceBlocks(content, repair)
   const state =
-    parseLlmTraceKeeperJson(content, repair) ??
-    extractTraceKeeperState(content, { repair })
+    parseLlmTraceKeeperJson(content, repair) ?? rewritten.state
   if (!state) {
     return {
       ok: false,

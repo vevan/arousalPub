@@ -1,4 +1,5 @@
 import { PLUGIN_ID } from './constants.js'
+import { inspectAssistantTraceJson } from './parse-block.js'
 import {
   resolveTraceBundle,
   repairLlmJsonEnabled,
@@ -585,6 +586,46 @@ export function registerTurnButton(host: PluginHost): void {
   })
 }
 
+async function guardAssistantContentSave(
+  host: PluginHost,
+  content: string,
+): Promise<string | null> {
+  const settings = await host.plugins.getUserSettings()
+  const repairOn = repairLlmJsonEnabled(settings)
+  const inspected = inspectAssistantTraceJson(content, repairOn)
+  if (inspected.status === 'ok') return content
+  if (!host.ui.choose) return null
+
+  const buttons: { id: string; label: string; color?: string }[] = []
+  if (inspected.repairable) {
+    buttons.push({
+      id: 'repair',
+      label: host.t(tKey(host, 'bodySaveRepair')),
+      color: 'primary',
+    })
+  }
+  buttons.push({
+    id: 'save',
+    label: host.t(tKey(host, 'bodySaveAnyway')),
+    color: 'warning',
+  })
+
+  const body = inspected.repairable
+    ? host.t(tKey(host, 'bodySaveInvalidRepairHint'))
+    : host.t(tKey(host, 'bodySaveInvalidHint'))
+  const choice = await host.ui.choose({
+    title: host.t(tKey(host, 'bodySaveInvalidTitle')),
+    body,
+    cancelLabel: host.t(tKey(host, 'editStateCancel')),
+    buttons,
+  })
+  if (choice === 'repair' && inspected.repairedContent) {
+    return inspected.repairedContent
+  }
+  if (choice === 'save') return content
+  return null
+}
+
 export function registerLifecycle(host: PluginHost): void {
   host.conversation.onPluginSettingsChanged(() => {
     void refreshPanel(host)
@@ -601,6 +642,9 @@ export function registerLifecycle(host: PluginHost): void {
   host.lifecycle.onGeneratingChanged?.(() => {
     void refreshPanel(host)
   })
+  host.lifecycle.onBeforeAssistantContentSave?.((ctx) =>
+    guardAssistantContentSave(host, ctx.content),
+  )
 }
 
 export function register(host: PluginHost): void {

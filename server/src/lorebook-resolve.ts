@@ -6,6 +6,7 @@ import {
   vectorRerankCandidateLimit,
 } from './lorebook-vector-key-rerank.js'
 import { createEmbeddingWithCredentials } from './embedding-client.js'
+import { isApiCredentialError } from './api-credential-resolve.js'
 import { resolveEmbeddingApiCredentials } from './embedding-credential-resolve.js'
 import { embeddingIndexMatchesProvider } from './embedding-profile.js'
 import { readLorebookVectorProfile } from './lorebook-vector-profile.js'
@@ -257,7 +258,13 @@ async function collectVectorMatches(
   seenEntryKeys: Set<string>,
   conversationId?: string,
 ): Promise<Array<TaggedLoreEntry & { score: number; scoreKind: 'rrf' | 'vector_fallback' }>> {
-  const provider = await resolveEmbeddingApiCredentials(conversationId)
+  let provider: Awaited<ReturnType<typeof resolveEmbeddingApiCredentials>>
+  try {
+    provider = await resolveEmbeddingApiCredentials(conversationId)
+  } catch (e) {
+    if (isApiCredentialError(e)) return []
+    throw e
+  }
   const compatibleLorebooks: Array<{
     id: string
     hybridFts: Awaited<ReturnType<typeof resolveAssetHybridFtsSettings>>

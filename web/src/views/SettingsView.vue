@@ -118,6 +118,7 @@ const {
   embeddingBaseUrl,
   embeddingApiKey,
   embeddingApiKeyId,
+  embeddingUseApiKeyAuth,
   embeddingApiKeyDirty,
   isEmbeddingKeyConfigured,
   embeddingModel,
@@ -346,8 +347,15 @@ async function runEmbeddingTest(): Promise<void> {
           provider: embeddingProvider.value,
           baseUrl: embeddingBaseUrl.value,
           apiKeyId: embeddingApiKeyId.value,
+          useApiKeyAuth: embeddingUseApiKeyAuth.value,
           embeddingModel: embeddingModel.value,
           embeddingDimensions: embeddingDimensions.value,
+          ...(embeddingUseApiKeyAuth.value &&
+          embeddingApiKeyDirty.value &&
+          embeddingApiKey.value.trim() &&
+          !embeddingApiKeyId.value
+            ? { apiKey: embeddingApiKey.value.trim() }
+            : {}),
         },
       }),
     })
@@ -361,7 +369,9 @@ async function runEmbeddingTest(): Promise<void> {
       vectorPreview?: number[]
     }
     if (!res.ok || !j.ok) {
-      embeddingTestError.value = j.error ?? t('settings.embeddingTestFailed')
+      embeddingTestError.value = j.error
+        ? translateApiError(j.error)
+        : t('settings.embeddingTestFailed')
       embeddingTestDetail.value = j.detail ?? null
       return
     }
@@ -1228,7 +1238,27 @@ onMounted(() => {
                 class="mb-2"
                 @blur="void flushEmbeddingToServer()"
               />
+                <v-switch
+                v-model="embeddingUseApiKeyAuth"
+                :label="$t('conn.useApiKeyAuth')"
+                :hint="$t('conn.useApiKeyAuthHint')"
+                persistent-hint
+                density="comfortable"
+                color="primary"
+                hide-details="auto"
+                class="mb-2"
+              />
+                <v-alert
+                  v-if="embeddingUseApiKeyAuth && !isEmbeddingKeyConfigured"
+                  type="warning"
+                  variant="tonal"
+                  density="compact"
+                  class="mb-2"
+                >
+                  {{ $t('api.errors.api_key_auth_required') }}
+                </v-alert>
                 <v-select
+                v-if="embeddingUseApiKeyAuth"
                 v-model="embeddingApiKeySelectValue"
                 :items="embeddingApiKeySelectItems"
                 item-title="title"
@@ -1240,6 +1270,7 @@ onMounted(() => {
                 class="mb-2"
               />
                 <v-text-field
+                v-if="embeddingUseApiKeyAuth"
                 v-model="embeddingApiKey"
                 :label="$t('conn.apiKey')"
                 type="password"

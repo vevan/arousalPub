@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import type { Lorebook, LorebookEntry } from '../src/lorebook-types.js'
@@ -212,6 +212,7 @@ describe('lorebook resolve integration', () => {
       baseUrl: 'http://127.0.0.1:1/v1',
       apiKey: '',
       apiKeyId: null,
+      useApiKeyAuth: false,
     })
     await writeLorebooksDocument({
       schemaVersion: 1,
@@ -246,6 +247,48 @@ describe('lorebook resolve integration', () => {
     })
 
     assert.equal(parts.constantLore.length, 0)
+    assert.equal(parts.matchedLore.length, 1)
+    assert.equal(parts.matchedLore[0]!.mode, 'keyword')
+    assert.equal(parts.matchedLore[0]!.entry.id, 'entry-keyword')
+  })
+
+  it('keeps keyword lore when embedding auth is on but no key is configured', async () => {
+    await writeFile(
+      path.join(tmp, TEST_USER, 'user-preferences.json'),
+      JSON.stringify({
+        version: 1,
+        embeddingApi: {
+          provider: 'openai_compatible',
+          baseUrl: 'https://api.openai.com/v1',
+          useApiKeyAuth: true,
+        },
+      }),
+    )
+    await writeLorebooksDocument({
+      schemaVersion: 1,
+      savedAt: '2026-01-01T00:00:00.000Z',
+      lorebooks: [
+        makeLorebook('lore-a', 'Book A', [
+          makeEntry({
+            id: 'entry-keyword',
+            title: 'Keyword fallback',
+            content: 'fallback lore',
+            keys: ['fallback'],
+            triggerMode: 'keyword',
+          }),
+        ]),
+      ],
+    })
+
+    const parts = await resolveLorebookInjectionParts(['lore-a'], {
+      scanCorpus: 'please use fallback',
+      lorebookSettings: {
+        ...resolveSettings,
+        vectorEnabled: true,
+        vectorTopK: 3,
+      },
+    })
+
     assert.equal(parts.matchedLore.length, 1)
     assert.equal(parts.matchedLore[0]!.mode, 'keyword')
     assert.equal(parts.matchedLore[0]!.entry.id, 'entry-keyword')

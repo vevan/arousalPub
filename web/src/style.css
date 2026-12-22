@@ -235,6 +235,14 @@ body::before {
   box-sizing: border-box;
 }
 
+/* 插件 FormDialog：显式 maxWidth 时覆盖全站 clamp（见 --plugin-form-dialog-width） */
+.v-overlay-container > .v-overlay.v-dialog > .v-overlay__content.plugin-form-dialog-surface--custom-width,
+.v-overlay.v-dialog > .v-overlay__content.plugin-form-dialog-surface--custom-width {
+  width: min(var(--plugin-form-dialog-width, 45rem), calc(100% - 2rem)) !important;
+  max-width: min(var(--plugin-form-dialog-width, 45rem), calc(100% - 2rem)) !important;
+  min-width: 0 !important;
+}
+
 /* 提示词 / 角色库模态：宽度与 .app-page-shell 一致，高度 90vh */
 .v-overlay-container > .v-overlay.v-dialog > .v-overlay__content.library-dialog-surface,
 .v-overlay.v-dialog > .v-overlay__content.library-dialog-surface {

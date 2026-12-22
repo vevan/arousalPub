@@ -5,6 +5,7 @@
 
 import { buildAllowedBranchPathsForActive } from '../chunk-path.js'
 import { readConversationIndex, resolvedLorebookIds } from '../chat-storage.js'
+import { isApiCredentialError } from '../api-credential-resolve.js'
 import { resolveEmbeddingApiCredentials } from '../embedding-credential-resolve.js'
 import { embeddingIndexMatchesProvider } from '../embedding-profile.js'
 import { resolveHistorySettings } from '../history-settings.js'
@@ -230,7 +231,15 @@ async function recallMemoryItemsForAgent(
   if (!win.memorySettings.memoryEnabled) {
     return { items: [], note: 'memory_disabled' }
   }
-  const provider = await resolveEmbeddingApiCredentials(conversationId)
+  let provider: Awaited<ReturnType<typeof resolveEmbeddingApiCredentials>>
+  try {
+    provider = await resolveEmbeddingApiCredentials(conversationId)
+  } catch (e) {
+    if (isApiCredentialError(e)) {
+      return { items: [], note: 'embedding_unavailable' }
+    }
+    throw e
+  }
   const profileOk = embeddingIndexMatchesProvider(
     {
       embeddingProfile: win.idx.memoryEmbeddingProfile,

@@ -1,5 +1,6 @@
 import { PassThrough } from 'node:stream'
 import type { FastifyReply } from 'fastify'
+import { isApiCredentialError } from './api-credential-resolve.js'
 import {
   planConversationMemoryReindex,
   reindexConversationMemory,
@@ -48,7 +49,7 @@ export function startConversationMemoryReindexSse(
       writeSseLine(stream, {
         type: 'error',
         ok: false,
-        error: '重建远期记忆索引失败',
+        error: isApiCredentialError(e) ? e.code : '重建远期记忆索引失败',
         detail: msg,
       })
     } finally {

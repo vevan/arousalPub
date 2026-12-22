@@ -1,4 +1,8 @@
-import { resolveKeyFromKeychain } from './api-credential-resolve.js'
+import {
+  ApiCredentialError,
+  isApiKeyAuthEnabled,
+  resolveKeyFromKeychain,
+} from './api-credential-resolve.js'
 import {
   mergeEmbeddingApiPatch,
   normalizeEmbeddingApiSettings,
@@ -69,7 +73,8 @@ export function embeddingApiProfile(
   return `api:${embeddingEndpointFingerprint(baseUrl)}:${model.trim()}:${dimensions ?? 'default'}:v2`
 }
 
-export async function resolveApiKeyFromEmbeddingSettings(
+/** 读取已保存的 Embedding Key，不受认证开关影响（供 GET keyConfigured）。 */
+export async function readStoredEmbeddingApiKey(
   settings: EmbeddingApiSettings,
 ): Promise<string> {
   if (settings.provider === 'builtin') return ''
@@ -78,6 +83,18 @@ export async function resolveApiKeyFromEmbeddingSettings(
   const keyId = settings.apiKeyId?.trim()
   if (!keyId) return ''
   return resolveKeyFromKeychain(keyId)
+}
+
+export async function resolveApiKeyFromEmbeddingSettings(
+  settings: EmbeddingApiSettings,
+): Promise<string> {
+  if (settings.provider === 'builtin') return ''
+  if (!isApiKeyAuthEnabled(settings.useApiKeyAuth)) return ''
+  const key = await readStoredEmbeddingApiKey(settings)
+  if (!key) {
+    throw new ApiCredentialError('api_key_auth_required')
+  }
+  return key
 }
 
 async function settingsToCredentials(

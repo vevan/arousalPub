@@ -111,7 +111,6 @@ const LEGACY_TO_PROP = {
   '读取 API Keys 失败': 'api_keys_read_failed',
   '写入 API Keys 失败': 'api_keys_write_failed',
   '获取模型列表失败': 'models_list_failed',
-  '缺少 apiKey': 'missing_api_key',
   '缺少 model': 'missing_model',
   '上游 API 错误': 'upstream_api_error',
   '上游返回非 JSON': 'upstream_non_json',

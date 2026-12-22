@@ -7,6 +7,7 @@ import {
 } from './knowledge-settings.js'
 import { readGlobalKnowledgeSettings } from './user-preferences-file.js'
 import { searchKnowledgeChunkVectors } from './knowledge-vector-store.js'
+import { isApiCredentialError } from './api-credential-resolve.js'
 import { resolveEmbeddingApiCredentials } from './embedding-credential-resolve.js'
 import { embeddingIndexMatchesProvider } from './embedding-profile.js'
 import { resolveAssetHybridFtsSettings } from './asset-hybrid-fts.js'
@@ -61,7 +62,13 @@ export async function recallKnowledgeForConversation(params: {
   // 先校验绑定的知识库仍存在，避免为已删除/无效 id 白付一次 embedding
   const kbs = await readKnowledgeBasesByIds(params.knowledgeBaseIds)
   if (!kbs.length) return empty
-  const provider = await resolveEmbeddingApiCredentials(params.conversationId)
+  let provider: Awaited<ReturnType<typeof resolveEmbeddingApiCredentials>>
+  try {
+    provider = await resolveEmbeddingApiCredentials(params.conversationId)
+  } catch (e) {
+    if (isApiCredentialError(e)) return empty
+    throw e
+  }
   const compatibleKbs: Array<{
     kb: (typeof kbs)[number]
     hybridFts: Awaited<ReturnType<typeof resolveAssetHybridFtsSettings>>

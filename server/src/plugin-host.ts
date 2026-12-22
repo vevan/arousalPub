@@ -8,6 +8,7 @@ import {
   loadEnabledServerPlugins,
 } from './plugin-system/loader.js'
 import type { LoadedServerPlugin } from './plugin-system/types.js'
+import { normalizeResolveTurnPluginEntriesFromAssistantResult } from './plugin-system/resolve-turn-plugin-from-assistant-result.js'
 import {
   mergePluginPromptInjectionsIntoMessages,
   resolvePluginInjectionSpan,
@@ -269,18 +270,10 @@ export async function resolveTurnPluginEntriesFromAssistant(
     agentCalledToolNames?: string[]
     receiveContentSync?: boolean
   },
-): Promise<TurnPluginEntry[]> {
+): Promise<{ entries: TurnPluginEntry[]; assistantContent: string }> {
   const loaded = await loadEnabledServerPlugins()
   const out: TurnPluginEntry[] = []
-  const ctx = {
-    assistantContent,
-    plugins: opts?.plugins,
-    conversationId: opts?.conversationId,
-    ...(opts?.agentCalledToolNames !== undefined
-      ? { agentCalledToolNames: opts.agentCalledToolNames }
-      : {}),
-    ...(opts?.receiveContentSync === true ? { receiveContentSync: true } : {}),
-  }
+  let content = assistantContent
   for (const p of loaded) {
     if (typeof p.module.resolveTurnPluginEntriesFromAssistant !== 'function') {
       continue
@@ -288,12 +281,26 @@ export async function resolveTurnPluginEntriesFromAssistant(
     // 每插件独立 Host API：工具模式读 live-state 依赖 pluginData.assertPermission(pluginId)
     const api = createPluginServerHostApi(p.id)
     try {
-      const entries = await p.module.resolveTurnPluginEntriesFromAssistant(
-        ctx,
+      const raw = await p.module.resolveTurnPluginEntriesFromAssistant(
+        {
+          assistantContent: content,
+          plugins: opts?.plugins,
+          conversationId: opts?.conversationId,
+          ...(opts?.agentCalledToolNames !== undefined
+            ? { agentCalledToolNames: opts.agentCalledToolNames }
+            : {}),
+          ...(opts?.receiveContentSync === true
+            ? { receiveContentSync: true }
+            : {}),
+        },
         api,
       )
-      // null = 插件跳过（保留既有）；仅合并数组结果
-      if (Array.isArray(entries)) out.push(...entries)
+      const normalized = normalizeResolveTurnPluginEntriesFromAssistantResult(raw)
+      if (typeof normalized.assistantContent === 'string') {
+        content = normalized.assistantContent
+      }
+      // skip = 插件跳过（保留既有）；仅合并非 skip 条目
+      if (!normalized.skip) out.push(...normalized.entries)
     } catch (e) {
       // 单插件失败不得拖垮整轮落盘
       console.warn(
@@ -302,7 +309,7 @@ export async function resolveTurnPluginEntriesFromAssistant(
       )
     }
   }
-  return out
+  return { entries: out, assistantContent: content }
 }
 
 export function mergeTurnPluginEntries(

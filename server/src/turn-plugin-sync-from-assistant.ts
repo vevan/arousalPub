@@ -1,5 +1,6 @@
 import { createPluginServerHostApi } from './plugin-system/host-api.js'
 import { loadEnabledServerPlugins } from './plugin-system/loader.js'
+import { normalizeResolveTurnPluginEntriesFromAssistantResult } from './plugin-system/resolve-turn-plugin-from-assistant-result.js'
 import { getTurnPluginMergePolicy } from './plugin-system/turn-plugin-policies.js'
 import type { TurnReceive } from './chat-storage.js'
 import type { TurnPluginEntry } from './plugin-types.js'
@@ -39,23 +40,27 @@ export function turnReceivesContentUnchanged(
  */
 export async function buildSyncedTurnPluginsFromReceives(
   existingPlugins: unknown[] | undefined,
-  receives: Pick<TurnReceive, 'id' | 'content'>[],
+  receives: TurnReceive[],
   conversationId: string,
-): Promise<TurnPluginEntry[]> {
+): Promise<{
+  plugins: TurnPluginEntry[]
+  receives: TurnReceive[]
+}> {
   let plugins: TurnPluginEntry[] = Array.isArray(existingPlugins)
     ? (existingPlugins as TurnPluginEntry[])
     : []
+  const nextReceives = receives.map((rec) => ({ ...rec }))
 
   const loaded = await loadEnabledServerPlugins()
   const resolvers = loaded.filter(
     (p) => typeof p.module.resolveTurnPluginEntriesFromAssistant === 'function',
   )
-  if (resolvers.length === 0) return plugins
+  if (resolvers.length === 0) return { plugins, receives: nextReceives }
 
-  for (const rec of receives) {
+  for (const rec of nextReceives) {
     const receiveId = typeof rec.id === 'string' ? rec.id.trim() : ''
     if (!receiveId) continue
-    const content = typeof rec.content === 'string' ? rec.content : ''
+    let content = typeof rec.content === 'string' ? rec.content : ''
 
     const resolvedAll: TurnPluginEntry[] = []
     const clearedPluginIds: string[] = []
@@ -63,7 +68,7 @@ export async function buildSyncedTurnPluginsFromReceives(
     for (const p of resolvers) {
       const api = createPluginServerHostApi(p.id)
       try {
-        const result = await p.module.resolveTurnPluginEntriesFromAssistant!(
+        const raw = await p.module.resolveTurnPluginEntriesFromAssistant!(
           {
             assistantContent: content,
             conversationId,
@@ -71,14 +76,18 @@ export async function buildSyncedTurnPluginsFromReceives(
           },
           api,
         )
-        if (result == null) continue
-        if (!Array.isArray(result) || result.length === 0) {
+        const result = normalizeResolveTurnPluginEntriesFromAssistantResult(raw)
+        if (typeof result.assistantContent === 'string') {
+          content = result.assistantContent
+        }
+        if (result.skip) continue
+        if (result.entries.length === 0) {
           if (getTurnPluginMergePolicy(p.id).mode === 'receive-scoped') {
             clearedPluginIds.push(p.id)
           }
           continue
         }
-        for (const entry of result) {
+        for (const entry of result.entries) {
           if (entry && entry.pluginId === p.id) resolvedAll.push(entry)
         }
       } catch (e) {
@@ -88,6 +97,7 @@ export async function buildSyncedTurnPluginsFromReceives(
         )
       }
     }
+    rec.content = content
 
     const attached =
       attachReceiveIdToTurnPluginEntries(resolvedAll, receiveId) ?? []
@@ -103,5 +113,5 @@ export async function buildSyncedTurnPluginsFromReceives(
     }
   }
 
-  return plugins
+  return { plugins, receives: nextReceives }
 }

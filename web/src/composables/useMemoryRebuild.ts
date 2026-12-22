@@ -9,6 +9,7 @@ import {
   type InjectionKey,
 } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { translateApiError } from '@/utils/api-error-message'
 
 export type MemoryRebuildStage =
   | 'planning'
@@ -155,8 +156,10 @@ export function useMemoryRebuild(getConversationId: () => string) {
           detail?: string
         }
         if (!stillMine()) return preferSuccessIfDone()
-        error.value = j.error ?? t('chatConversation.memoryRebuildFailed')
-        if (j.detail) error.value += `: ${j.detail}`
+        error.value = j.error
+          ? translateApiError(j.error)
+          : t('chatConversation.memoryRebuildFailed')
+        if (j.detail && j.detail !== j.error) error.value += `: ${j.detail}`
         return null
       }
 
@@ -179,8 +182,10 @@ export function useMemoryRebuild(getConversationId: () => string) {
           return
         }
         if (ev.type === 'error') {
-          error.value = ev.error ?? t('chatConversation.memoryRebuildFailed')
-          if (ev.detail) error.value += `: ${ev.detail}`
+          error.value = ev.error
+            ? translateApiError(ev.error)
+            : t('chatConversation.memoryRebuildFailed')
+          if (ev.detail && ev.detail !== ev.error) error.value += `: ${ev.detail}`
           return
         }
         if (ev.type === 'done') {

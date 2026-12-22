@@ -11,7 +11,7 @@ import {
   resolveTraceBundle,
   trackerEpochFromSettings,
 } from '../bundle-resolve.js'
-import { extractTraceKeeperState } from '../parse-block.js'
+import { rewriteAssistantTraceBlocks } from '../parse-block.js'
 import { buildTrackerSystemPrompt } from '../tracker-prompt.js'
 import { regenerateSeparateState } from './separate-regenerate.js'
 import { patchTraceKeeperState } from './patch-state.js'
@@ -199,10 +199,12 @@ export async function resolveTurnPluginEntriesFromAssistant(
   }
 
   const userSettings = await api.getUserPluginSettings(PLUGIN_ID)
-  const state = extractTraceKeeperState(ctx.assistantContent, {
-    repair: repairLlmJsonEnabled(userSettings),
-  })
-  if (!state) return []
+  // 手动改正文：严格解析。用户若选「修复」，客户端已把正文改成合法 JSON。
+  // Together 落盘：按 repairLlmJson；成功时回写 canonical 块，正文与快照同源。
+  const repair =
+    ctx.receiveContentSync === true ? false : repairLlmJsonEnabled(userSettings)
+  const rewritten = rewriteAssistantTraceBlocks(ctx.assistantContent, repair)
+  if (!rewritten.state) return []
 
   let epoch = 0
   if (conversationId) {
@@ -213,13 +215,17 @@ export async function resolveTurnPluginEntriesFromAssistant(
     epoch = trackerEpochFromSettings(convSettings)
   }
 
-  return [
+  const entries = [
     {
       pluginId: PLUGIN_ID,
       schemaVersion: 1,
-      payload: { state, epoch },
+      payload: { state: rewritten.state, epoch },
     },
   ]
+  if (rewritten.content !== ctx.assistantContent) {
+    return { entries, assistantContent: rewritten.content }
+  }
+  return entries
 }
 
 export async function runTool(

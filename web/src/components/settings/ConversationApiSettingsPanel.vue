@@ -452,6 +452,7 @@ defineExpose({
   getDraftEmbedding,
   saveDraft,
   saveEmbeddingDraft,
+  markDraftDirty,
   markDraftSaved,
   syncFromProps,
   isDraftDirty: draftDirty,

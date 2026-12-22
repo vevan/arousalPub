@@ -34,6 +34,7 @@ function buildDefaultApiPreset(id: string): ApiPreset {
     streamIncludeUsage: true,
     linkedPromptPresetId: null,
     apiKeyId: null,
+    useApiKeyAuth: true,
   }
 }
 

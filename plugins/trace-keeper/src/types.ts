@@ -51,6 +51,14 @@ export interface PluginHost {
     ) => () => void
     onTurnDataChanged?: (handler: () => void) => () => void
     onGeneratingChanged?: (handler: () => void) => () => void
+    onBeforeAssistantContentSave?: (
+      handler: (ctx: {
+        conversationId: string
+        turnOrdinal: number
+        segmentIndex: number
+        content: string
+      }) => Promise<string | null> | string | null,
+    ) => () => void
   }
   registerSlotButton: (slot: string, def: Record<string, unknown>) => void
   registerStyles: (css: string) => void
@@ -79,6 +87,12 @@ export interface PluginHost {
         level?: 'info' | 'success' | 'warning' | 'error'
       },
     ): void
+    choose?(opts: {
+      title: string
+      body: string
+      cancelLabel?: string
+      buttons: { id: string; label: string; color?: string }[]
+    }): Promise<string | null>
     panel: {
       register: (opts: Record<string, unknown>) => void
       setHtml: (

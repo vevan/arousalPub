@@ -494,10 +494,18 @@ export function registerPluginsRoutes(app: FastifyInstance): void {
         if (
           result.code === 'api_config_not_found' ||
           result.code === 'api_credential_not_configured' ||
+          result.code === 'api_key_auth_required' ||
+          result.code === 'api_key_ref_invalid' ||
+          result.code === 'api_preset_not_found' ||
           result.code === 'missing_model'
         ) {
-          const code = result.code as keyof typeof ApiErrorCodes
-          return reply.status(400).send({ error: ApiErrorCodes[code] })
+          const code =
+            result.code === 'api_config_not_found'
+              ? 'api_preset_not_found'
+              : result.code
+          return reply.status(400).send({
+            error: ApiErrorCodes[code as keyof typeof ApiErrorCodes],
+          })
         }
         if (result.code === 'upstream_non_json' || result.code === 'upstream_empty_content') {
           return reply.status(502).send({

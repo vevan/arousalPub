@@ -439,7 +439,19 @@ export interface PluginServerModule {
   ) =>
     | TurnPluginEntry[]
     | null
-    | Promise<TurnPluginEntry[] | null>
+    | {
+        entries: TurnPluginEntry[] | null
+        /** 插件改写后的 assistant 正文；缺省表示不改 */
+        assistantContent?: string
+      }
+    | Promise<
+        | TurnPluginEntry[]
+        | null
+        | {
+            entries: TurnPluginEntry[] | null
+            assistantContent?: string
+          }
+      >
   /** DOC/devNotes/39 · completeWithContext 步骤 1 后格式化 blocks（插件 hook） */
   formatPluginContextBlocks?: (
     resolved: import('../shared/plugin-context-blocks.js').PluginContextBlocksSuccess,

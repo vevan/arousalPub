@@ -13,6 +13,8 @@ export interface EmbeddingApiSettings {
   baseUrl: string
   apiKey: string
   apiKeyId?: string | null
+  /** 缺省视为 true */
+  useApiKeyAuth?: boolean
   embeddingModel: string
   /** OpenAI 兼容 `dimensions`；null = 不传 */
   embeddingDimensions: number | null
@@ -23,6 +25,7 @@ export const EMBEDDING_API_SETTINGS_DEFAULTS: EmbeddingApiSettings = {
   baseUrl: 'https://api.openai.com/v1',
   apiKey: '',
   apiKeyId: null,
+  useApiKeyAuth: true,
   embeddingModel: 'text-embedding-3-small',
   embeddingDimensions: null,
 }
@@ -51,6 +54,7 @@ export function normalizeEmbeddingApiSettings(
     typeof raw?.apiKeyId === 'string' && raw.apiKeyId.trim()
       ? raw.apiKeyId.trim()
       : null
+  const useApiKeyAuth = raw?.useApiKeyAuth !== false
   const embeddingModel =
     typeof raw?.embeddingModel === 'string' && raw.embeddingModel.trim()
       ? raw.embeddingModel.trim()
@@ -66,6 +70,7 @@ export function normalizeEmbeddingApiSettings(
     baseUrl,
     apiKey,
     apiKeyId,
+    useApiKeyAuth,
     embeddingModel,
     embeddingDimensions,
   }

@@ -1,7 +1,8 @@
 import {
   ApiCredentialError,
+  isApiKeyAuthEnabled,
   normalizeChatBaseUrl,
-  resolveApiKeyFromPreset,
+  requireApiKeyIfAuthEnabled,
   upstreamAuthHeaders,
 } from './api-credential-resolve.js'
 import { readApiSettingsFromFile } from './api-settings-file.js'
@@ -130,7 +131,13 @@ export async function runPluginComplete(
 
   let apiKey = ''
   try {
-    apiKey = await resolveApiKeyFromPreset(preset)
+    if (isApiKeyAuthEnabled(preset.useApiKeyAuth)) {
+      apiKey = await requireApiKeyIfAuthEnabled({
+        useApiKeyAuth: preset.useApiKeyAuth,
+        apiKey: preset.apiKey,
+        apiKeyId: preset.apiKeyId,
+      })
+    }
   } catch (e) {
     if (e instanceof ApiCredentialError) {
       return { ok: false, code: e.code }

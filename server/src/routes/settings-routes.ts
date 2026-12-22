@@ -35,6 +35,7 @@ interface ModelsListBody {
   apiKeyId?: string | null
   /** 连接面板未保存的草稿 Key（仅当次请求） */
   apiKey?: string
+  useApiKeyAuth?: boolean
 }
 
 
@@ -116,6 +117,7 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
       baseUrl?: string
       apiKey?: string
       apiKeyId?: string | null
+      useApiKeyAuth?: boolean
       embeddingModel?: string
       embeddingDimensions?: number | null
     }
@@ -303,6 +305,7 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
             baseUrl?: string
             apiKey?: string
             apiKeyId?: string | null
+            useApiKeyAuth?: boolean
             embeddingModel?: string
             embeddingDimensions?: number | null
           }
@@ -311,6 +314,7 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
             baseUrl?: string
             apiKey?: string
             apiKeyId?: string | null
+            useApiKeyAuth?: boolean
             embeddingModel?: string
             embeddingDimensions?: number | null
           } = {}
@@ -341,6 +345,14 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
               return reply.status(400).send({ error: ApiErrorCodes.embedding_api_api_key_id_invalid })
             }
             patch.apiKeyId = kid
+          }
+          if (Object.prototype.hasOwnProperty.call(raw, 'useApiKeyAuth')) {
+            if (typeof raw.useApiKeyAuth !== 'boolean') {
+              return reply.status(400).send({
+                error: ApiErrorCodes.embedding_api_use_api_key_auth_boolean,
+              })
+            }
+            patch.useApiKeyAuth = raw.useApiKeyAuth
           }
           if (Object.prototype.hasOwnProperty.call(raw, 'embeddingModel')) {
             if (typeof raw.embeddingModel !== 'string') {
@@ -504,6 +516,9 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
           savedAt: doc.savedAt,
         }
       } catch (e) {
+        if (e instanceof ApiCredentialError) {
+          return reply.status(400).send({ error: e.code })
+        }
         app.log.error(e)
         return reply.status(500).send({ error: ApiErrorCodes.user_preferences_save_failed })
       }
@@ -517,6 +532,7 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
       baseUrl?: string
       apiKey?: string
       apiKeyId?: string | null
+      useApiKeyAuth?: boolean
       embeddingModel?: string
       embeddingDimensions?: number | null
     }
@@ -535,6 +551,17 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
         )
         const { createEmbeddingWithCredentials, buildEmbeddingRequestUrl } =
           await import('../embedding-client.js')
+        if (
+          b.embeddingApi &&
+          typeof b.embeddingApi === 'object' &&
+          Object.prototype.hasOwnProperty.call(b.embeddingApi, 'useApiKeyAuth') &&
+          typeof b.embeddingApi.useApiKeyAuth !== 'boolean'
+        ) {
+          return reply.status(400).send({
+            ok: false,
+            error: ApiErrorCodes.embedding_api_use_api_key_auth_boolean,
+          })
+        }
         const creds = await resolveEmbeddingApiCredentialsFrom(
           b.embeddingApi && typeof b.embeddingApi === 'object'
             ? b.embeddingApi
@@ -574,6 +601,9 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
           vectorPreview: result.vector.slice(0, 8),
         }
       } catch (e) {
+        if (e instanceof ApiCredentialError) {
+          return reply.status(400).send({ ok: false, error: e.code })
+        }
         app.log.error(e)
         return reply.status(500).send({ ok: false, error: ApiErrorCodes.embedding_test_failed })
       }
@@ -614,6 +644,9 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
         presets: b.presets,
       })
     } catch (e) {
+      if (e instanceof ApiCredentialError) {
+        return reply.status(400).send({ error: e.code })
+      }
       return reply.status(400).send({
         error: ApiErrorCodes.preset_validation_failed,
       })
@@ -636,6 +669,7 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
       model?: string
       apiKeyId?: string | null
       apiKey?: string
+      useApiKeyAuth?: boolean
     }
   }>(
     '/api/settings/presets/:id/test',
@@ -656,6 +690,7 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
         model?: string
         apiKey?: string
         apiKeyId?: string | null
+        useApiKeyAuth?: boolean
       } = {
         apiPresetId: presetId,
         baseUrl,
@@ -670,12 +705,17 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
               ? body.apiKeyId
               : undefined
       }
+      if (typeof body.useApiKeyAuth === 'boolean') {
+        testInput.useApiKeyAuth = body.useApiKeyAuth
+      }
       try {
         const result = await testApiPresetConnectivity(testInput)
         if (!result.ok) {
           const status =
-            result.error === 'missing_api_key' ||
             result.error === 'api_credential_not_configured' ||
+            result.error === 'api_key_auth_required' ||
+            result.error === 'api_key_ref_invalid' ||
+            result.error === 'api_preset_not_found' ||
             result.error === 'missing_model' ||
             result.error === 'invalid_id'
               ? 400
@@ -891,6 +931,9 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
           baseUrl: b.baseUrl,
           ...(Object.prototype.hasOwnProperty.call(b, 'apiKeyId')
             ? { apiKeyId: b.apiKeyId }
+            : {}),
+          ...(Object.prototype.hasOwnProperty.call(b, 'useApiKeyAuth')
+            ? { useApiKeyAuth: b.useApiKeyAuth }
             : {}),
         }),
       )

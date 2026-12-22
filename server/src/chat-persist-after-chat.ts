@@ -484,6 +484,31 @@ function okPersistResult(
   }
 }
 
+async function resolvePluginsForPersistedAssistant(
+  assistantContent: string,
+  opts: {
+    chatPlugins?: ChatPluginsBody | null
+    conversationId: string
+    agentCalledToolNames?: string[]
+    existing?: TurnPluginEntry[]
+  },
+): Promise<{ assistantContent: string; turnPluginEntries: TurnPluginEntry[] }> {
+  const resolved = await resolveTurnPluginEntriesFromAssistant(assistantContent, {
+    plugins: opts.chatPlugins,
+    conversationId: opts.conversationId,
+    ...(opts.agentCalledToolNames !== undefined
+      ? { agentCalledToolNames: opts.agentCalledToolNames }
+      : {}),
+  })
+  return {
+    assistantContent: resolved.assistantContent,
+    turnPluginEntries: mergeTurnPluginEntries(
+      opts.existing ?? [],
+      resolved.entries,
+    ),
+  }
+}
+
 async function applyPersistRegexFields(
   userText: string,
   assistantContent: string,
@@ -616,7 +641,7 @@ export async function persistTurnAfterModelReply(params: {
     charIds,
     charNames,
   )
-  const assistantBodyForPersist = extracted.content || rawAssistantContent
+  let assistantBodyForPersist = extracted.content || rawAssistantContent
   const nextSpeakerHint = extracted.hintCharacterId
 
   let firstSegmentTurnState: GroupChatTurnState | undefined
@@ -691,20 +716,7 @@ export async function persistTurnAfterModelReply(params: {
         ),
       ]
     : undefined
-  const assistantPluginEntries = await resolveTurnPluginEntriesFromAssistant(
-    assistantBodyForPersist,
-    {
-      plugins: params.chatPlugins,
-      conversationId,
-      ...(agentCalledToolNames !== undefined
-        ? { agentCalledToolNames }
-        : {}),
-    },
-  )
-  const turnPluginEntries = mergeTurnPluginEntries(
-    params.turnPluginEntries ?? [],
-    assistantPluginEntries,
-  )
+  let turnPluginEntries = params.turnPluginEntries ?? []
 
   const activeBranchPath = await readConversationActiveBranchPath(conversationId)
   const persistExtras = await resolvePluginPersistExtras(idx)
@@ -771,6 +783,19 @@ export async function persistTurnAfterModelReply(params: {
       conversationId,
       persistMs,
     )
+    const pluginResolvedEdit = await resolvePluginsForPersistedAssistant(
+      fields.assistantContent,
+      {
+        chatPlugins: params.chatPlugins,
+        conversationId,
+        existing: params.turnPluginEntries,
+        ...(agentCalledToolNames !== undefined
+          ? { agentCalledToolNames }
+          : {}),
+      },
+    )
+    fields.assistantContent = pluginResolvedEdit.assistantContent
+    turnPluginEntries = pluginResolvedEdit.turnPluginEntries
     const assistantContent = fields.assistantContent
     const reasoning = fields.assistantReasoning
     const completionTokens = resolveCompletionTokens(
@@ -914,6 +939,19 @@ export async function persistTurnAfterModelReply(params: {
       conversationId,
       persistMs,
     )
+    const pluginResolvedRegen = await resolvePluginsForPersistedAssistant(
+      fields.assistantContent,
+      {
+        chatPlugins: params.chatPlugins,
+        conversationId,
+        existing: params.turnPluginEntries,
+        ...(agentCalledToolNames !== undefined
+          ? { agentCalledToolNames }
+          : {}),
+      },
+    )
+    fields.assistantContent = pluginResolvedRegen.assistantContent
+    turnPluginEntries = pluginResolvedRegen.turnPluginEntries
     const userText = fields.userText
     const assistantContent = fields.assistantContent
     const reasoning = fields.assistantReasoning
@@ -1142,12 +1180,25 @@ export async function persistTurnAfterModelReply(params: {
         : regenOrd
     const appendFields = await applyPersistRegexFieldsTimed(
       rawUserText,
-      rawAssistantContent,
+      assistantBodyForPersist,
       rawReasoning,
       appendOrdinal,
       conversationId,
       persistMs,
     )
+    const pluginResolvedAppend = await resolvePluginsForPersistedAssistant(
+      appendFields.assistantContent,
+      {
+        chatPlugins: params.chatPlugins,
+        conversationId,
+        existing: params.turnPluginEntries,
+        ...(agentCalledToolNames !== undefined
+          ? { agentCalledToolNames }
+          : {}),
+      },
+    )
+    appendFields.assistantContent = pluginResolvedAppend.assistantContent
+    turnPluginEntries = pluginResolvedAppend.turnPluginEntries
     const receives: TurnReceive[] = [
       {
         id: receiveId,
@@ -1207,6 +1258,19 @@ export async function persistTurnAfterModelReply(params: {
     conversationId,
     persistMs,
   )
+  const pluginResolvedNew = await resolvePluginsForPersistedAssistant(
+    fields.assistantContent,
+    {
+      chatPlugins: params.chatPlugins,
+      conversationId,
+      existing: params.turnPluginEntries,
+      ...(agentCalledToolNames !== undefined
+        ? { agentCalledToolNames }
+        : {}),
+    },
+  )
+  fields.assistantContent = pluginResolvedNew.assistantContent
+  turnPluginEntries = pluginResolvedNew.turnPluginEntries
   const userText = fields.userText
   const assistantContent = fields.assistantContent
   const reasoning = fields.assistantReasoning

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import VanillaJsonEditor from '@/components/VanillaJsonEditor.vue'
 import type { PluginFormFieldDef, PluginFormFieldOption } from '@/plugins/types'
 import { formDialogKey } from '@/plugins/create-plugin-web-host'
 import { PLUGIN_HOST_KEY } from '@/plugins/injection'
@@ -10,8 +9,12 @@ import {
   needsLorebookSelect,
   type PluginSchemaSelectItem,
 } from '@/utils/plugin-schema-selects'
-import { computed, inject, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, inject, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+
+const VanillaJsonEditor = defineAsyncComponent(
+  () => import('@/components/VanillaJsonEditor.vue'),
+)
 
 const pluginHost = inject(PLUGIN_HOST_KEY)
 const { t } = useI18n()
@@ -117,7 +120,12 @@ watch(
   },
 )
 
-const dialogMaxWidth = computed(() => activeDef.value?.maxWidth ?? 640)
+/** 显式 maxWidth 时覆盖全站 dialog clamp；缺省不设，跟随 style.css */
+const dialogMaxWidthCss = computed(() => {
+  const w = activeDef.value?.maxWidth
+  if (w == null || w === '') return null
+  return typeof w === 'number' ? `${w}px` : String(w)
+})
 
 const dialogHeight = computed(() => {
   const h = activeDef.value?.height
@@ -125,14 +133,16 @@ const dialogHeight = computed(() => {
   return typeof h === 'number' ? `${h}px` : String(h)
 })
 
-const dialogCardStyle = computed(() => {
-  const height = dialogHeight.value
-  if (!height) return undefined
-  return {
-    height,
-    display: 'flex',
-    flexDirection: 'column',
-  } as const
+const dialogContentClass = computed(() => {
+  const parts = ['plugin-form-dialog-surface']
+  if (dialogMaxWidthCss.value) parts.push('plugin-form-dialog-surface--custom-width')
+  return parts.join(' ')
+})
+
+const dialogContentStyle = computed(() => {
+  const maxWidth = dialogMaxWidthCss.value
+  if (!maxWidth) return undefined
+  return { '--plugin-form-dialog-width': maxWidth } as Record<string, string>
 })
 
 /** 定高弹窗：textarea / json 铺满卡片剩余高度 */
@@ -283,14 +293,15 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
 <template>
   <v-dialog
     v-model="open"
-    :max-width="dialogMaxWidth"
+    :content-class="dialogContentClass"
+    :content-props="dialogContentStyle ? { style: dialogContentStyle } : undefined"
     :scrollable="!fillTallFields"
     :persistent="isPersistent"
     @click:outside="onDialogOutside"
   >
     <v-card
       v-if="activeDef && pluginHost"
-      :style="dialogCardStyle"
+      :height="dialogHeight ?? undefined"
       class="plugin-form-dialog__card"
       :class="{ 'plugin-form-dialog__card--tall': fillTallFields }"
     >
@@ -299,7 +310,7 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
       </v-card-title>
       <v-card-text
         v-if="activeDef.bodyKey"
-        class="text-body-2 text-medium-emphasis pt-0 pb-2 px-4"
+        class="text-body-2 text-medium-emphasis pt-0 pb-2 px-4 plugin-form-dialog__body"
       >
         {{ t(activeDef.bodyKey) }}
       </v-card-text>
@@ -527,6 +538,8 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
 
 <style scoped>
 .plugin-form-dialog__card--tall {
+  display: flex;
+  flex-direction: column;
   min-height: 0;
   max-height: 100%;
   overflow: hidden;
@@ -535,7 +548,8 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
 .plugin-form-dialog__card--tall :deep(> .v-card-title),
 .plugin-form-dialog__card--tall :deep(> .v-divider),
 .plugin-form-dialog__card--tall :deep(> .v-card-actions),
-.plugin-form-dialog__card--tall :deep(> .v-tabs) {
+.plugin-form-dialog__card--tall :deep(> .v-tabs),
+.plugin-form-dialog__card--tall :deep(> .plugin-form-dialog__body) {
   flex: 0 0 auto;
 }
 
@@ -548,8 +562,8 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
 .plugin-form-dialog__fields--tall {
   flex: 1 1 auto;
   min-height: 0;
-  /* 定高时由内部 textarea/json 滚动，避免整卡被内容撑破 */
-  overflow: hidden;
+  /* 多字段时可滚；单 fill 字段则由内部编辑器滚 */
+  overflow: auto;
 }
 
 .plugin-form-dialog__field {
@@ -558,7 +572,7 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
 
 .plugin-form-dialog__field--fill {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 12rem;
   display: flex;
   flex-direction: column;
 }
@@ -571,19 +585,19 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
 
 .plugin-form-dialog__json--fill {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 12rem;
   overflow: hidden;
 }
 
 .plugin-form-dialog__json-editor {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
 }
 
 .plugin-form-dialog__textarea--fill {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 12rem;
   display: flex;
   flex-direction: column;
 }

@@ -5,6 +5,7 @@ import {
   resolvedLorebookIds,
   updateConversationMemoryEmbeddingModel,
 } from './chat-storage-io.js'
+import { isApiCredentialError } from './api-credential-resolve.js'
 import {
   resolveEmbeddingApiCredentials,
   type ResolvedEmbeddingCredentials,
@@ -109,8 +110,13 @@ export async function isConversationMemoryEmbedActive(
   const global = await readGlobalMemorySettings()
   const effective = resolveMemorySettings(global, idx?.memorySettings)
   if (!effective.memoryEnabled) return false
-  const creds = await resolveEmbeddingApiCredentials()
-  return creds != null
+  try {
+    const creds = await resolveEmbeddingApiCredentials()
+    return creds != null
+  } catch (e) {
+    if (isApiCredentialError(e)) return false
+    throw e
+  }
 }
 
 function lorebookIdsFromIndex(
@@ -346,7 +352,13 @@ async function indexTurnMemory(
   const corpusOptions = await resolveMemoryCorpusOptions(effective)
   const corpus = buildMemoryEmbeddingCorpus(turn, corpusOptions)
   if (!corpus.trim()) return
-  const creds = await resolveEmbeddingApiCredentials(conversationId)
+  let creds
+  try {
+    creds = await resolveEmbeddingApiCredentials(conversationId)
+  } catch (e) {
+    if (isApiCredentialError(e)) return
+    throw e
+  }
   if (
     idx?.memoryEmbeddingModel &&
     storedEmbeddingProfile(
@@ -401,7 +413,15 @@ export async function reindexConversationMemory(
   conversationId: string,
   options?: { onProgress?: (progress: MemoryReindexProgress) => void },
 ): Promise<MemoryReindexResult | MemoryReindexError> {
-  const creds = await resolveEmbeddingApiCredentials(conversationId)
+  let creds: ResolvedEmbeddingCredentials
+  try {
+    creds = await resolveEmbeddingApiCredentials(conversationId)
+  } catch (e) {
+    if (isApiCredentialError(e)) {
+      return { ok: false, error: e.code }
+    }
+    throw e
+  }
   bumpMemoryReindexEpoch(conversationId)
   const plan = await planConversationMemoryReindex(conversationId)
   const total = plan.total

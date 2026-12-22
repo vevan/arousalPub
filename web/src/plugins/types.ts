@@ -127,9 +127,12 @@ export interface PluginFormDialogDef {
    */
   titleKeys?: Record<string, string>
   bodyKey?: string
-  /** 弹窗最大宽度（CSS 长度或 px 数字）；缺省 640 */
+  /**
+   * 弹窗宽度（CSS 长度或 px 数字）。
+   * 缺省跟随全站 dialog clamp；显式设置时覆盖（`plugin-form-dialog-surface--custom-width`）。
+   */
   maxWidth?: string | number
-  /** 弹窗高度（CSS 长度或 px 数字）；设置后卡片定高，textarea 铺满剩余空间 */
+  /** 弹窗高度（CSS 长度或 px 数字）；设置后卡片定高，textarea/`json` 铺满剩余空间 */
   height?: string | number
   fields: PluginFormFieldDef[]
   /**
@@ -211,6 +214,26 @@ export interface PluginConfirmOptions {
   confirmLabel?: string
   cancelLabel?: string
   confirmColor?: string
+}
+
+export interface PluginChooseButton {
+  id: string
+  label: string
+  color?: string
+}
+
+export interface PluginChooseOptions {
+  title: string
+  body: string
+  cancelLabel?: string
+  buttons: PluginChooseButton[]
+}
+
+export interface AssistantContentSaveGuardContext {
+  conversationId: string
+  turnOrdinal: number
+  segmentIndex: number
+  content: string
 }
 
 export interface PluginNotifyOptions {
@@ -470,6 +493,15 @@ export interface PluginWebHost {
         branchPath: string
       }) => void | Promise<void>,
     ) => () => void
+    /**
+     * 助手正文保存前。返回改写后的 content；`null` 取消保存。
+     * 宿主按注册顺序调用，不解释 content 语义。
+     */
+    onBeforeAssistantContentSave: (
+      handler: (
+        ctx: AssistantContentSaveGuardContext,
+      ) => Promise<string | null> | string | null,
+    ) => () => void
   }
   conversation: {
     getId(): string
@@ -597,6 +629,8 @@ export interface PluginWebHost {
   ui: {
     notify(title: string, body?: string, opts?: PluginNotifyOptions): void
     confirm(opts: PluginConfirmOptions): Promise<boolean>
+    /** 多按钮选择；取消 / 点遮罩 → `null`，否则为按钮 `id` */
+    choose(opts: PluginChooseOptions): Promise<string | null>
     openFormDialog(
       pluginId: string,
       model: Record<string, unknown>,

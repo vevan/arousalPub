@@ -1,5 +1,6 @@
 import { PassThrough } from 'node:stream'
 import type { FastifyReply } from 'fastify'
+import { isApiCredentialError } from './api-credential-resolve.js'
 import {
   reindexKnowledgeBaseExclusive,
   type KnowledgeReindexProgress,
@@ -50,7 +51,7 @@ export function startKnowledgeBaseReindexSse(
       writeSseLine(stream, {
         type: 'error',
         ok: false,
-        error: '重建知识库索引失败',
+        error: isApiCredentialError(e) ? e.code : '重建知识库索引失败',
         detail: msg,
       })
     } finally {

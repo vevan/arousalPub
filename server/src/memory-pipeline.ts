@@ -27,6 +27,7 @@ import {
 import type { TurnRecord } from './chat-turn-types.js'
 import { buildAllowedBranchPathsForActive } from './chunk-path.js'
 import { readConversationIndex } from './chat-storage.js'
+import { isApiCredentialError } from './api-credential-resolve.js'
 import { resolveEmbeddingApiCredentials } from './embedding-credential-resolve.js'
 import { embeddingIndexMatchesProvider } from './embedding-profile.js'
 import {
@@ -187,18 +188,27 @@ export async function runMemoryPipeline(
   )
   let memoryProfileCurrent = false
   if (input.memorySettings.memoryEnabled && userText.length > 0) {
-    const [index, provider] = await Promise.all([
-      readConversationIndex(input.conversationId),
-      resolveEmbeddingApiCredentials(input.conversationId),
-    ])
-    memoryProfileCurrent = Boolean(index && embeddingIndexMatchesProvider({
-      embeddingProfile: index.memoryEmbeddingProfile,
-      embeddingModel: index.memoryEmbeddingModel,
-      embeddingDimensions: index.memoryEmbeddingDimensions,
-    }, provider) && hybridFtsSpecsMatch(
-      index.memoryHybridFtsProfile,
-      input.memoryHybridFts,
-    ))
+    const index = await readConversationIndex(input.conversationId)
+    let provider: Awaited<ReturnType<typeof resolveEmbeddingApiCredentials>> | null =
+      null
+    try {
+      provider = await resolveEmbeddingApiCredentials(input.conversationId)
+    } catch (e) {
+      if (!isApiCredentialError(e)) throw e
+    }
+    memoryProfileCurrent = Boolean(
+      provider &&
+        index &&
+        embeddingIndexMatchesProvider(
+          {
+            embeddingProfile: index.memoryEmbeddingProfile,
+            embeddingModel: index.memoryEmbeddingModel,
+            embeddingDimensions: index.memoryEmbeddingDimensions,
+          },
+          provider,
+        ) &&
+        hybridFtsSpecsMatch(index.memoryHybridFtsProfile, input.memoryHybridFts),
+    )
   }
   if (
     input.memorySettings.memoryEnabled &&

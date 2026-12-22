@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { ApiCredentialError } from '../api-credential-resolve.js'
 import { ApiErrorCodes } from '../api-error-codes.js'
 import { assertValidLorebooksPayload, LOREBOOKS_BULK_PUT_MAX_JSON_BYTES, readLorebookById, readLorebooksDocument, readLorebooksIndexSummary, writeLorebook, writeLorebooksDocument, LOREBOOK_ID_RE, type LorebooksDocument } from '../lorebook-file.js'
 import { tryAcquireLorebooksBulkPutSlot } from '../lorebooks-bulk-put-limit.js'
@@ -314,6 +315,9 @@ export function registerLorebooksRoutes(app: FastifyInstance): void {
         await reindexLorebooksVector([lorebook])
         return { ok: true as const }
       } catch (e) {
+        if (e instanceof ApiCredentialError) {
+          return reply.status(400).send({ error: e.code })
+        }
         app.log.error(e)
         return reply.status(500).send({ error: ApiErrorCodes.reindex_failed })
       }

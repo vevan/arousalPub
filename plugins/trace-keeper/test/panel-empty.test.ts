@@ -193,7 +193,7 @@ describe('resolvePanelView', () => {
         ]),
         segTurn(1, {
           id: 'r1',
-          content: 'x<ex-trace-keeper>{not json</ex-trace-keeper>',
+          content: 'x<ex-trace-keeper>{not json}</ex-trace-keeper>',
         }, []),
       ],
       epoch,

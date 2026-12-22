@@ -42,6 +42,7 @@ async function build() {
 
   const { spawnSync } = await import('node:child_process')
   const testFiles = [
+    path.join(here, 'test/parse-block.test.ts'),
     path.join(here, 'test/panel-empty.test.ts'),
     path.join(here, 'test/separate-turn-settings.test.ts'),
     path.join(here, 'test/separate-dialogue.test.ts'),

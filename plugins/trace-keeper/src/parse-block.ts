@@ -1,3 +1,4 @@
+import { jsonrepair } from 'jsonrepair'
 import { BLOCK_TAG, MAX_STATE_BYTES } from './constants.js'
 
 const BLOCK_RE = new RegExp(
@@ -10,18 +11,47 @@ function weakValidateState(value: unknown): value is Record<string, unknown> {
   return true
 }
 
-export function parseTraceKeeperJson(raw: string): Record<string, unknown> | null {
-  const text = raw.trim()
-  if (!text || text.length > MAX_STATE_BYTES) return null
-  try {
-    const parsed: unknown = JSON.parse(text)
-    return weakValidateState(parsed) ? parsed : null
-  } catch {
-    return null
-  }
+export type ParseTraceKeeperJsonOpts = {
+  /**
+   * LLM 产出路径：`JSON.parse` 失败后再用 jsonrepair 试一次。
+   * 手动编辑 / sample 校验勿开（保持严格）。
+   */
+  repair?: boolean
 }
 
-/** 校验手动 patch / 编辑写回的 state（字符串或对象） */
+export function parseTraceKeeperJson(
+  raw: string,
+  opts?: ParseTraceKeeperJsonOpts,
+): Record<string, unknown> | null {
+  const text = raw.trim()
+  if (!text || text.length > MAX_STATE_BYTES) return null
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    if (opts?.repair !== true) return null
+    try {
+      const repaired = jsonrepair(text)
+      // repair 可能扩写；仍受同一体积上限约束
+      if (!repaired.trim() || repaired.length > MAX_STATE_BYTES) return null
+      parsed = JSON.parse(repaired)
+    } catch {
+      return null
+    }
+  }
+
+  return weakValidateState(parsed) ? parsed : null
+}
+
+/** Together / Separate / 侧栏诊断：允许 jsonrepair 一次 */
+export function parseLlmTraceKeeperJson(
+  raw: string,
+): Record<string, unknown> | null {
+  return parseTraceKeeperJson(raw, { repair: true })
+}
+
+/** 校验手动 patch / 编辑写回的 state（字符串或对象）；严格 JSON，不做 repair */
 export function normalizePatchState(raw: unknown): Record<string, unknown> | null {
   if (typeof raw === 'string') {
     return parseTraceKeeperJson(raw)
@@ -51,7 +81,7 @@ export function upsertTraceKeeperBlockInAssistant(
   return `${narrative}\n\n${block}`
 }
 
-/** 取助手正文中最后一个有效 trace 块 */
+/** 取助手正文中最后一个有效 trace 块（LLM 块：允许 jsonrepair 一次） */
 export function extractTraceKeeperState(
   assistantContent: string,
 ): Record<string, unknown> | null {
@@ -60,7 +90,7 @@ export function extractTraceKeeperState(
   let last: Record<string, unknown> | null = null
   for (const match of content.matchAll(BLOCK_RE)) {
     const inner = typeof match[1] === 'string' ? match[1] : ''
-    const state = parseTraceKeeperJson(inner)
+    const state = parseLlmTraceKeeperJson(inner)
     if (state) last = state
   }
   return last
@@ -101,7 +131,7 @@ export function diagnoseAssistantTrace(assistantContent: string): AssistantTrace
   for (const inner of blocks) {
     if (!inner.trim()) continue
     sawNonEmpty = true
-    const state = parseTraceKeeperJson(inner)
+    const state = parseLlmTraceKeeperJson(inner)
     if (state) return { kind: 'valid_json' }
     lastParseDetail = lastJsonParseError(inner)
   }

@@ -57,10 +57,12 @@ prepareTraceKeeperSeparateContextBlocks
   → formatPluginContextBlocks → <dialogue> 块
   → TRACE_KEEPER_SEPARATE_LAYOUT（user: dialogue + system: separateSystemPrompt + sample）
   → plugin.complete（json_object；未绑 apiConfigId 时默认回退 activePresetId）
-  → parseTraceKeeperJson → 双写 turn.plugins[] + assistant 正文
+  → parseLlmTraceKeeperJson（失败则 extractTraceKeeperState）→ 双写 turn.plugins[] + assistant 正文
 ```
 
 侧栏 live 且最后一轮无 snapshot 时显示按钮。
+
+**LLM JSON 解析**（插件内，非宿主）：`parseLlmTraceKeeperJson` = `JSON.parse` 失败后再用 [`jsonrepair`](https://www.npmjs.com/package/jsonrepair) **一次**；修复结果仍受 `MAX_STATE_BYTES` 约束。用于 Together `extractTraceKeeperState`、侧栏 `diagnoseAssistantTrace`（与落盘一致）、Separate（整段 JSON，或回退块提取）。仍失败 → `json_parse_failed` / `parse_failed`。**手动** `patch-state` / `normalizePatchState` 与 **sample** 校验保持严格。依赖在仓库根 **devDependencies**（esbuild 打进插件 dist）。
 
 ### 2.3 工具模式（2026-11-24 · 与 Agent 并存）
 
@@ -316,7 +318,7 @@ Together 把「扮演正文 + 整表 JSON」绑在同一次 completion：易漂�
 
 用户可自定义 **sampleState、template、stylesheet**；插件内置 **仅默认样例**（来源于 WTracker 风格 scene tracker，非硬编码字段）。
 
-**v1 定案（2026-06-14）**：**仅 JSON 样例**引导模型与 UI；**不**要求用户编写 JSON Schema（Companion 式样例注入，非 WTracker 式 schema 注入）。解析后 `JSON.parse` + 弱校验（根为 object、可选体积上限）；**不做 Ajv**。JSON Schema 列为 **后期可选**扩展。
+**v1 定案（2026-06-14）**：**仅 JSON 样例**引导模型与 UI；**不**要求用户编写 JSON Schema（Companion 式样例注入，非 WTracker 式 schema 注入）。解析后 `JSON.parse` + 弱校验（根为 object、可选体积上限）；**不做 Ajv**。JSON Schema 列为 **后期可选**扩展。LLM 块路径另见上节 **jsonrepair 一次**；样例 / 人机编辑仍严格 `JSON.parse`。
 
 ### 5.1 套件结构
 

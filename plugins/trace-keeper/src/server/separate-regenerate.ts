@@ -5,7 +5,8 @@ import {
   trackerEpochFromSettings,
 } from '../bundle-resolve.js'
 import {
-  parseTraceKeeperJson,
+  extractTraceKeeperState,
+  parseLlmTraceKeeperJson,
   stripTraceKeeperBlocks,
   upsertTraceKeeperBlockInAssistant,
 } from '../parse-block.js'
@@ -191,7 +192,9 @@ export async function regenerateSeparateState(
     }
   }
 
-  const state = parseTraceKeeperJson(content)
+  // 优先整段 JSON；若模型仍包了 <ex-trace-keeper> 块则回退提取
+  const state =
+    parseLlmTraceKeeperJson(content) ?? extractTraceKeeperState(content)
   if (!state) {
     return {
       ok: false,

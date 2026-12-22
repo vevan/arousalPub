@@ -167,7 +167,7 @@ data/
 
 - `usePluginHost`：**进聊天页只拉 registry**；`web.mjs` 按 **manifest 声明的 slot 懒加载**（见 §5.4）。
 - **Slot**：`PluginSlotMount` 在 `onMounted` 时对该 slot 调用 `ensureSlotPlugins(slotName)`，再渲染已注册按钮。
-- **动作弹框**：`PluginFormDialogHost`（指导生成 send/regenerate/revise、对话导出等；与 settings 表单分离）。`submitKeys` 支持 `send` / `regenerate` / **`revise`**（见 `PluginFormDialogDef`）。
+- **动作弹框**：`PluginFormDialogHost`（指导生成 send/regenerate/revise、对话导出等；与 settings 表单分离）。`submitKeys` 支持 `send` / `regenerate` / **`revise`**；字段含 **`json`**（`vanilla-jsoneditor`）；见 `PluginFormDialogDef` / `DOC/devNotes/18` §3.1。
 - **生命周期**：
   - `host.lifecycle.onAssistantReplyPersisted` — 流式结束后服务端落盘成功（SSE `arousal.persist` 或非流式 JSON 的 `persist.ok`）时触发；**早于** `loadMessages` 与 UI 全量刷新。
   - `host.lifecycle.onAssistantReplyComplete` — `send` / `regenerate` 流程结束（含 `loadMessages` 之后）；适合不依赖落盘时刻的收尾逻辑。
@@ -322,7 +322,7 @@ data/
 ### 8.4 Web 能力速查
 
 - **Slot 按钮**：`host.registerSlotButton(slot, { id, icon, tooltipKey, class, when, disabled, onClick })`；外观扩展：`host.registerStyles(css)`（见 `DOC/devNotes/18` §3.1）
-- **动作弹框**：`host.registerFormDialog` + `host.openFormDialog`（字段类型见 §3.1；宿主 `PluginFormDialogHost` 支持 `radio` / `integer` / `textarea`）
+- **动作弹框**：`host.registerFormDialog` + `host.openFormDialog`（字段类型见 `DOC/devNotes/18` §3.1；宿主 `PluginFormDialogHost` 支持 `radio` / `integer` / `textarea` / **`json`**（`vanilla-jsoneditor`），以及弹窗 `maxWidth` / `height`）
 - **对话批处理**：`host.conversation.runScope` / `runBatch`、`getMeta`、`host.render.*`、`host.ui.progress` — 见 DOC/devNotes/10
 - **插件间协作（规划）**：`host.capabilities.register` / `get` — 见 §8.7
 - **资源包导入（规划）**：`host.assets.importBundle` — 见 §8.8

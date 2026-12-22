@@ -478,7 +478,7 @@ host.ui.panel.onPanelEvent('leftRail', 'trace-keeper', {
 | `regenerateSeparateState` | Separate 补生成（路由 `regenerate-separate` → `completeWithContext`） |
 | `patchTraceKeeperState` | 手动编辑 state（由路由 `patch-state` 调用） |
 | `POST …/regenerate-separate` | Web 侧栏触发；需 `plugin.complete` + `conversation.read` |
-| `POST …/patch-state` | Web 侧栏 JSON 编辑保存；需 `turn.plugins.write` + `conversation.read` |
+| `POST …/patch-state` | Web 侧栏 JSON 编辑保存；需 `turn.plugins.write` + `conversation.read`。编辑 UI：宿主 FormDialog 字段 `type: 'json'`（`vanilla-jsoneditor`）+ 弹窗 `80vw`×`80vh` |
 | `permissions` | `conversation.read`、`turn.read`、`turn.plugins.write`、`plugin.complete` |
 
 **两条写回路径均为双写**（`turn.plugins[]` + `receive.content`）：

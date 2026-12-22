@@ -24,7 +24,6 @@ import { useConversationBranches } from '@/composables/useConversationBranches'
 import { bootstrapAppData } from '@/bootstrap/app-data'
 import { coreNotify } from '@/utils/core-notify'
 import { fetchDefaultLorebookIds, fetchLorebookPickerItems } from '@/utils/default-lorebook'
-import { useConnectionStore } from '@/stores/connection'
 import { useConversationApiStore } from '@/stores/conversation-api'
 import { usePreferencesStore } from '@/stores/preferences'
 import { usePromptsStore } from '@/stores/prompts'
@@ -55,7 +54,6 @@ const props = defineProps<{
 const { t } = useI18n()
 const router = useRouter()
 const auth = useAuthStore()
-const conn = useConnectionStore()
 const conversationApi = useConversationApiStore()
 const prefStore = usePreferencesStore()
 const promptsStore = usePromptsStore()
@@ -247,6 +245,10 @@ const headerChatLabel = computed(() => {
   if (alias) return model ? `${alias} · ${model}` : alias
   return model || ''
 })
+
+const conversationApiReady = computed(
+  () => Boolean(homeChatRef.value?.session?.conversationApiReady),
+)
 
 const boundLorebooks = computed(() =>
   convBindings.value.lorebookIds.map((id) => ({
@@ -608,7 +610,7 @@ watch(
         :show-group-roster="showGroupRoster"
         :branch-busy="branchBusy"
         :active-branch-display-label="activeBranchDisplayLabel"
-        :api-key-configured="session.conversationApiReady"
+        :api-key-configured="conversationApiReady"
         :header-chat-label="headerChatLabel"
         :bound-prompt-label="boundPromptLabel"
         :bound-lorebooks="boundLorebooks"

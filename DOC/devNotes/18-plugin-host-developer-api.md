@@ -83,7 +83,7 @@ export function register(host) {
 |------|------|
 | `registerSlotButton(slot, def)` | 注册工具栏等 slot 按钮；支持 `menu[]` 子菜单、`when` / `disabled` / 动态 `icon` / 动态 **`class`** |
 | `registerComposerSlashCommand(name, handler, spec?)` | 注册 Composer 行首 slash（S3）；`handler(ctx: { conversationId, raw, args })`；子参数由插件自解析；宿主不特化插件 id；scoped host 自动绑定本插件以便注销 |
-| `registerFormDialog(pluginId, def, dialogId?)` | 注册动作弹框（与设置页 schema 表单分离）；`titleKeys`/`submitKeys` 为 `Record<string,string>` 按 `model.mode` 查表；可选 `extraAction*` 第四钮；integer 字段可选 `min`/`max` |
+| `registerFormDialog(pluginId, def, dialogId?)` | 注册动作弹框（与设置页 schema 表单分离）；`titleKeys`/`submitKeys` 为 `Record<string,string>` 按 `model.mode` 查表；可选 `extraAction*` 第四钮；integer 字段可选 `min`/`max`；字段 `json`；弹窗可选 `maxWidth`/`height` |
 | `registerSettingsCompanionPanel(pluginId, def)` | 对话设置 companion：`def.id` 对应 schema `companionPanel`；`getView(ctx)` 返回通用 status/action view model；注册表为模块级。设置 `v-dialog` 会 teleport，须由聊天页把 `pluginHost` **prop 下传**至 companion 壳并 `ensurePluginById`（勿依赖与 `HomeChat` 的 inject 树） |
 | `openFormDialog(pluginId, model, dialogId?)` | 打开已注册弹框 |
 | `refreshSlotButtons()` | 动态改按钮状态后刷新 UI |
@@ -119,7 +119,7 @@ export function register(host: PluginWebHost) {
 }
 ```
 
-**表单字段 `type`**：`text`、`textarea`、`integer`、`radio`、`apiPreset`、`lorebook`、`checkboxGroup`；支持 `visibleWhen`（单条件或**数组 AND**）、`readOnly`、`persistent`、`skipKey` / `extraAction*` 等（见 `PluginFormDialogDef`）。`titleKeys` / `submitKeys` 为 **`Record<string, string>`**，按 `String(model.mode)` 查表（模式名由插件自定）。integer 可选 **`min` / `max`**。textarea 可选 **`rows` / `maxRows`**。弹窗可选 **`maxWidth` / `height`**（CSS 长度或 px 数字；`height` 时 textarea 铺满剩余高度）。
+**表单字段 `type`**：`text`、`textarea`、`json`、`integer`、`radio`、`apiPreset`、`lorebook`、`checkboxGroup`；支持 `visibleWhen`（单条件或**数组 AND**）、`readOnly`、`persistent`、`skipKey` / `extraAction*` 等（见 `PluginFormDialogDef`）。`titleKeys` / `submitKeys` 为 **`Record<string, string>`**，按 `String(model.mode)` 查表（模式名由插件自定）。integer 可选 **`min` / `max`**。textarea 可选 **`rows` / `maxRows`**。`json` 字段为字符串化 JSON，宿主用 `vanilla-jsoneditor` 薄封装编辑。弹窗可选 **`maxWidth` / `height`**（CSS 长度或 px 数字；`height` 时 textarea/`json` 铺满剩余高度）。
 
 **表单 Tab（可选）**：`tabs?: { id, labelKey, submitKey? }[]`，激活 id 存 `model[tabField]`（默认 `tab`）；`tabsVisible?: (model) => boolean` 按 mode 等隐藏。字段用 `visibleWhen: { field: 'tab', equals: '…' }` 切换。
 
@@ -712,3 +712,4 @@ class PluginHostApiError {
 | 2026-08-14 | §3.5：`hasPluginHold`；hold 仅由持有者释放。§8.4：`onPluginSettingsChanged` 按 pluginId 订阅并过滤当前会话；`onBranchCreated` 须可退订 |
 | 2026-09-04 | §4.2 / §5.1：`pluginData` 与权限 **`plugin.data`** |
 | 2026-09-04 | §4.2：`pluginData` 单层文件名、30 MiB 上限、同 scope 串行、原子写 |
+| 2026-12-22 | FormDialog：字段类型 **`json`**（宿主 `VanillaJsonEditor` / `vanilla-jsoneditor`，model 为字符串化 JSON）；弹窗 **`maxWidth` / `height`**（定高时 textarea/`json` 铺满） |

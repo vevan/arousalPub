@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VanillaJsonEditor from '@/components/VanillaJsonEditor.vue'
 import type { PluginFormFieldDef, PluginFormFieldOption } from '@/plugins/types'
 import { formDialogKey } from '@/plugins/create-plugin-web-host'
 import { PLUGIN_HOST_KEY } from '@/plugins/injection'
@@ -134,7 +135,8 @@ const dialogCardStyle = computed(() => {
   } as const
 })
 
-const fillTallTextarea = computed(() => Boolean(dialogHeight.value))
+/** 定高弹窗：textarea / json 铺满卡片剩余高度 */
+const fillTallFields = computed(() => Boolean(dialogHeight.value))
 
 const cancelLabel = computed(() => {
   const def = activeDef.value
@@ -281,8 +283,9 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
 <template>
   <v-dialog
     v-model="open"
+    :width="dialogMaxWidth"
     :max-width="dialogMaxWidth"
-    :scrollable="!fillTallTextarea"
+    :scrollable="!fillTallFields"
     :persistent="isPersistent"
     @click:outside="onDialogOutside"
   >
@@ -290,7 +293,7 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
       v-if="activeDef && pluginHost"
       :style="dialogCardStyle"
       class="plugin-form-dialog__card"
-      :class="{ 'plugin-form-dialog__card--tall': fillTallTextarea }"
+      :class="{ 'plugin-form-dialog__card--tall': fillTallFields }"
     >
       <v-card-title class="text-h6">
         {{ dialogTitle }}
@@ -319,7 +322,7 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
       <v-divider />
       <v-card-text
         class="pa-4 plugin-form-dialog__fields"
-        :class="{ 'plugin-form-dialog__fields--tall': fillTallTextarea }"
+        :class="{ 'plugin-form-dialog__fields--tall': fillTallFields }"
       >
         <template
           v-for="row in visibleFields"
@@ -329,7 +332,10 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
             class="plugin-form-dialog__field"
             :class="{
               'plugin-form-dialog__field--fill':
-                fillTallTextarea && (row.field.type === 'textarea' || !row.field.type),
+                fillTallFields &&
+                (row.field.type === 'textarea' ||
+                  row.field.type === 'json' ||
+                  !row.field.type),
             }"
           >
             <v-radio-group
@@ -438,18 +444,41 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
               </p>
             </template>
 
+            <div
+              v-else-if="row.field.type === 'json'"
+              class="plugin-form-dialog__json"
+              :class="{ 'plugin-form-dialog__json--fill': fillTallFields }"
+            >
+              <div class="text-body-2 font-weight-medium mb-2">
+                {{ t(row.field.labelKey) }}
+              </div>
+              <VanillaJsonEditor
+                class="plugin-form-dialog__json-editor"
+                :model-value="String(fieldValue(row.field.key) ?? '')"
+                :read-only="row.field.readOnly === true"
+                :aria-label="t(row.field.labelKey)"
+                @update:model-value="setFieldValue(row.field.key, $event, row.field.readOnly)"
+              />
+              <p
+                v-if="row.field.hintKey"
+                class="plugin-form-dialog__hint text-caption text-medium-emphasis"
+              >
+                {{ t(row.field.hintKey) }}
+              </p>
+            </div>
+
             <v-textarea
               v-else
               :model-value="fieldValue(row.field.key)"
               :label="t(row.field.labelKey)"
               :rows="row.field.rows ?? 3"
-              :auto-grow="!fillTallTextarea"
-              :max-rows="fillTallTextarea ? undefined : (row.field.maxRows ?? 12)"
+              :auto-grow="!fillTallFields"
+              :max-rows="fillTallFields ? undefined : (row.field.maxRows ?? 12)"
               variant="outlined"
               density="comfortable"
               hide-details="auto"
               :readonly="row.field.readOnly === true"
-              :class="{ 'plugin-form-dialog__textarea--fill': fillTallTextarea }"
+              :class="{ 'plugin-form-dialog__textarea--fill': fillTallFields }"
               @update:model-value="setFieldValue(row.field.key, $event, row.field.readOnly)"
             />
           </div>
@@ -523,6 +552,23 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+.plugin-form-dialog__json {
+  display: flex;
+  flex-direction: column;
+  min-height: 12rem;
+}
+
+.plugin-form-dialog__json--fill {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+
+.plugin-form-dialog__json-editor {
+  flex: 1 1 auto;
+  min-height: 12rem;
 }
 
 .plugin-form-dialog__textarea--fill {

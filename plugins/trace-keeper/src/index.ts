@@ -483,7 +483,7 @@ function registerEditStateDialog(host: PluginHost): void {
         {
           key: 'stateJson',
           labelKey: tKey(host, 'editStateJsonLabel'),
-          type: 'textarea',
+          type: 'json',
         },
       ],
       submitKey: tKey(host, 'editStateSave'),

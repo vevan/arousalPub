@@ -85,7 +85,15 @@ export interface PluginFormFieldOption {
 export interface PluginFormFieldDef {
   key: string
   labelKey: string
-  type?: 'text' | 'textarea' | 'integer' | 'radio' | 'apiPreset' | 'lorebook' | 'checkboxGroup'
+  type?:
+    | 'text'
+    | 'textarea'
+    | 'json'
+    | 'integer'
+    | 'radio'
+    | 'apiPreset'
+    | 'lorebook'
+    | 'checkboxGroup'
   options?: PluginFormFieldOption[]
   /** 单条件，或数组（全部满足才显示） */
   visibleWhen?:

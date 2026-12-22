@@ -9,8 +9,9 @@
 - [x] **API 修改配置名后未及时更新**（2026-12-22）— 改 alias 即时写回 presets 并刷新下拉标题。
 - [ ] **各处提示收进「？」图标** — 字段说明类 hint 统一收入问号 tip，减少 persistent-hint 占位。
 - [ ] **图标字体本地化** — 图标字体随构建/部署本地提供，不依赖外网 CDN。
-- [ ] **加高迹录修改窗口高度** — 加高 trace-keeper 修改对话框，便于编辑。
-- [ ] **迹录修改尝试 JSON 编辑器** — 修改尝试使用类 [vue3-jsoneditor](https://github.com/bestkolobok/vue3-jsoneditor) 组件。
+- [x] **加高迹录修改窗口高度**（2026-12-22）— FormDialog 通用 `maxWidth`/`height`；迹录编辑弹窗 `80vw`×`80vh`，textarea 铺满。
+- [ ] **迹录修改尝试 JSON 编辑器** — 采用官方 [`vanilla-jsoneditor`](https://github.com/josdejong/svelte-jsoneditor)（非 Svelte 包、非 vue3-ts-jsoneditor）；宿主/插件薄封装接入编辑弹窗。
+- [ ] **迹录 LLM JSON 解析失败时 `jsonrepair` 一次修复** — **排在上条 JSON 编辑器完成后做。** Together 块 / Separate 等从 LLM 收到的 JSON：`JSON.parse` 失败后用 [`jsonrepair`](https://www.npmjs.com/package/jsonrepair) 再试一次，成功则按修复结果落盘；仍失败才报 `json_parse_failed` / `parse_failed`。接入点 `plugins/trace-keeper/src/parse-block.ts`（`parseTraceKeeperJson`）；手动编辑 / sample 校验保持严格。见 `[DOC/devNotes/30](30-plugin-trace-keeper.md)` §3 · §5
 - [x] **连接面板基础连接 / 参数作用域重整**（2026-08-30）— 基础设定、全局参数、对话参数分开保存；连接入口为双列模态弹窗（窄屏顶部 Tab 切列），两列独立滚动，仅保留页脚统一保存；已移除对话 API Tab，Embedding 归入向量召回；进房按继承/独立打开全局或对话 Tab；`inheritGlobal` 快照保留 `apiConfigId` 与参数；打开面板禁止出站；展示/就绪读 `conversation-chat-effective`；无 panel-live。计划与契约见 [`DOC/devNotes/52`](52-connection-panel-scope.md)。
 - [x] **修复连接面板与会话独立主 API 设置互相回滚（GitHub #2）** — `maze` 当前构建已在真实浏览器稳定复现：① 会话关闭“继承全局主 API”后，在连接面板修改参数并“保存设置”，虽提示保存成功，表单仍立即被会话旧覆盖值灌回；选择“忽略”则新值暂时继续作为 panel-live 生效；② 连接面板存在新值时，打开或修改“本对话设置 → API”，连接面板会回滚到会话旧值。**已确认根因**：`documentPayload()` 先用 `syncFormToActivePreset()` 改写 `conn.presets`；`useConvBindings()` 对 presets 的 deep watch 随即重算会话 effective，触发 `ChatConversationView` hydration；hydration 在 PUT 返回前调用 `discardPanelChangesToBaseline()`，用旧 server baseline 恢复 presets/表单。PUT 虽已把新值写盘，随后 `captureServerPanelBaseline()` 捕获的却是被回滚的旧内存值，形成“磁盘新值、内存旧值”。**完成（2026-08-29）**：保存期间阻止旧会话快照回灌，成功响应后再捕获已提交状态为 baseline；新增真实 store + deep watcher + 延迟 PUT 回归测试并纳入标准 Web 测试。浏览器复测保存 `16000 → 15999` 后界面与磁盘均保持新值，对话覆盖仍仅含 `apiConfigId`，随后已恢复测试值为 `16000`。
 
@@ -18,7 +19,6 @@
 
 - [ ] **检查更新（按需 `v*` tag，不自动更新）** — 本地 build 注入 `commitSha` + 若 HEAD 命中 tag 则 `versionTag`；后端拉取远程最新 `v*` tag（不扫 main 全部提交；无 GitHub Release）；与本地对比给出可更新/已最新/无标记；检查间隔可设 **1 / 3 / 7 天**（实例级缓存节流；手动「立即检查」可强制刷新）；UI 仅提示 + 链到该 tag，**不**自动 pull/升级。远端默认本仓 `main` 上的 `v*` tag，`config` 可覆盖 repo。
 - [ ] **ST 聊天记录群聊多 bot 导入** — 当前 ST JSONL 导入全部 segment 绑定 `characterIds[0]`；需按 ST `name` 与会话 `characterIds`/`displayNames` 映射各 bot 为 speaker（单 bot 行为不变）。见 `[DOC/devNotes/37](37-st-import-settings-tab.md)`
-- [ ] **迹录 LLM JSON 解析失败时 `jsonrepair` 一次修复** — Together 块 / Separate 等从 LLM 收到的 JSON：`JSON.parse` 失败后用 [`jsonrepair`](https://www.npmjs.com/package/jsonrepair) 再试一次，成功则按修复结果落盘；仍失败才报 `json_parse_failed` / `parse_failed`。接入点 `plugins/trace-keeper/src/parse-block.ts`（`parseTraceKeeperJson`）；手动编辑 / sample 校验保持严格。见 `[DOC/devNotes/30](30-plugin-trace-keeper.md)` §3 · §5
 - [ ] 角色卡扩展规划：json格式以xml结构插入提示词，宿主提供接口，插件可改申请字段。
 
 ## P2

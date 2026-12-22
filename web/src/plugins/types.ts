@@ -98,6 +98,10 @@ export interface PluginFormFieldDef {
   max?: number
   /** 为 true 时字段只读展示 */
   readOnly?: boolean
+  /** textarea：初始行数（缺省 3） */
+  rows?: number
+  /** textarea：auto-grow 上限（缺省 12；dialog 设 height 时由宿主铺满，忽略此项） */
+  maxRows?: number
 }
 
 export interface PluginFormDialogTabDef {
@@ -115,6 +119,10 @@ export interface PluginFormDialogDef {
    */
   titleKeys?: Record<string, string>
   bodyKey?: string
+  /** 弹窗最大宽度（CSS 长度或 px 数字）；缺省 640 */
+  maxWidth?: string | number
+  /** 弹窗高度（CSS 长度或 px 数字）；设置后卡片定高，textarea 铺满剩余空间 */
+  height?: string | number
   fields: PluginFormFieldDef[]
   /**
    * 可选顶栏 Tab。激活 id 写在 model[tabField]（默认 `tab`）。

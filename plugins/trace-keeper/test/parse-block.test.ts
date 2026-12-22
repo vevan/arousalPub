@@ -24,8 +24,12 @@ describe('parseTraceKeeperJson', () => {
     })
   })
 
-  it('parseLlmTraceKeeperJson enables repair', () => {
+  it('parseLlmTraceKeeperJson enables repair by default', () => {
     assert.deepEqual(parseLlmTraceKeeperJson('{"x":1,}'), { x: 1 })
+  })
+
+  it('parseLlmTraceKeeperJson respects repair:false', () => {
+    assert.equal(parseLlmTraceKeeperJson('{"x":1,}', false), null)
   })
 
   it('rejects unrepairable garbage even with repair', () => {
@@ -80,6 +84,16 @@ describe('diagnoseAssistantTrace', () => {
         'a<ex-trace-keeper>{"scene":{"location":"x"},}</ex-trace-keeper>',
       ).kind,
       'valid_json',
+    )
+  })
+
+  it('returns json_parse_failed for trailing comma when repair disabled', () => {
+    assert.equal(
+      diagnoseAssistantTrace(
+        'a<ex-trace-keeper>{"scene":{"location":"x"},}</ex-trace-keeper>',
+        { repair: false },
+      ).kind,
+      'json_parse_failed',
     )
   })
 

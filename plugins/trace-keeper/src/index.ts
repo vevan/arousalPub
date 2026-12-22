@@ -1,6 +1,7 @@
 import { PLUGIN_ID } from './constants.js'
 import {
   resolveTraceBundle,
+  repairLlmJsonEnabled,
   trackerEpochFromSettings,
 } from './bundle-resolve.js'
 import {
@@ -271,6 +272,7 @@ async function refreshPanel(host: PluginHost): Promise<void> {
       epoch,
       pinned,
       regenBusy,
+      repairLlmJsonEnabled(userSettings),
     )
 
     const viewingSegmentIndex =
@@ -477,7 +479,6 @@ function registerEditStateDialog(host: PluginHost): void {
     PLUGIN_ID,
     {
       titleKey: tKey(host, 'editStateDialogTitle'),
-      maxWidth: '80vw',
       height: '80vh',
       fields: [
         {

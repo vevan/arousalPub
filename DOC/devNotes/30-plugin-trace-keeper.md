@@ -62,7 +62,7 @@ prepareTraceKeeperSeparateContextBlocks
 
 侧栏 live 且最后一轮无 snapshot 时显示按钮。
 
-**LLM JSON 解析**（插件内，非宿主）：`parseLlmTraceKeeperJson` = `JSON.parse` 失败后再用 [`jsonrepair`](https://www.npmjs.com/package/jsonrepair) **一次**；修复结果仍受 `MAX_STATE_BYTES` 约束。用于 Together `extractTraceKeeperState`、侧栏 `diagnoseAssistantTrace`（与落盘一致）、Separate（整段 JSON，或回退块提取）。仍失败 → `json_parse_failed` / `parse_failed`。**手动** `patch-state` / `normalizePatchState` 与 **sample** 校验保持严格。依赖在仓库根 **devDependencies**（esbuild 打进插件 dist）。
+**LLM JSON 解析**（插件内，非宿主）：全局设置 **`repairLlmJson`**（默认开，文案「尝试自动修复 JSON」）。开启时 `parseLlmTraceKeeperJson` 在 `JSON.parse` 失败后再用 [`jsonrepair`](https://www.npmjs.com/package/jsonrepair) **一次**（受 `MAX_STATE_BYTES` 约束）；关闭则严格解析。用于 Together `extractTraceKeeperState`、侧栏诊断、Separate。仍失败 → `json_parse_failed` / `parse_failed`。**手动** `patch-state` / sample **始终严格**。`jsonrepair` 为仓库根 **devDependencies**（打进插件 dist）。
 
 
 ---
@@ -298,7 +298,7 @@ host.ui.panel.onPanelEvent('leftRail', 'trace-keeper', {
 | `regenerateSeparateState` | Separate 补生成（路由 `regenerate-separate` → `completeWithContext`） |
 | `patchTraceKeeperState` | 手动编辑 state（由路由 `patch-state` 调用） |
 | `POST …/regenerate-separate` | Web 侧栏触发；需 `plugin.complete` + `conversation.read` |
-| `POST …/patch-state` | Web 侧栏 JSON 编辑保存；需 `turn.plugins.write` + `conversation.read`。编辑 UI：宿主 FormDialog 字段 `type: 'json'`（`vanilla-jsoneditor`）+ 弹窗 `80vw`×`80vh` |
+| `POST …/patch-state` | Web 侧栏 JSON 编辑保存；需 `turn.plugins.write` + `conversation.read`。编辑 UI：宿主 FormDialog 字段 `type: 'json'`（`vanilla-jsoneditor`）+ 弹窗高度 `80vh`（宽度默认 clamp） |
 | `permissions` | `conversation.read`、`turn.read`、`turn.plugins.write`、`plugin.complete` |
 
 **两条写回路径均为双写**（`turn.plugins[]` + `receive.content`）：

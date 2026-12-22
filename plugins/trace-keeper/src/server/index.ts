@@ -7,6 +7,7 @@ import {
 import { PLUGIN_ID } from '../constants.js'
 import {
   DEFAULT_TRACE_BUNDLE,
+  repairLlmJsonEnabled,
   resolveTraceBundle,
   trackerEpochFromSettings,
 } from '../bundle-resolve.js'
@@ -104,7 +105,10 @@ export async function resolveTurnPluginEntriesFromAssistant(
   },
   api: ServerApi,
 ) {
-  const state = extractTraceKeeperState(ctx.assistantContent)
+  const userSettings = await api.getUserPluginSettings(PLUGIN_ID)
+  const state = extractTraceKeeperState(ctx.assistantContent, {
+    repair: repairLlmJsonEnabled(userSettings),
+  })
   if (!state) return []
 
   let epoch = 0

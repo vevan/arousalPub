@@ -51,6 +51,8 @@
   "bundleItemSampleStateDesc": "JSON shape the model should follow; leave empty to keep built-in or merged value",
   "validateSampleStateJsonLabel": "Validate sample state JSON",
   "validateSampleStateJsonDesc": "When enabled, invalid sample JSON is highlighted under the field and blocks save",
+  "repairLlmJsonLabel": "Try to auto-repair JSON",
+  "repairLlmJsonDesc": "For Together / Separate model output: if JSON.parse fails, retry once with jsonrepair. Manual edits and sample validation stay strict.",
   "bundleItemTemplateLabel": "Panel template (Handlebars)",
   "bundleItemTemplateDesc": "Left drawer template with data and meta in context",
   "bundleItemStylesheetLabel": "Stylesheet",

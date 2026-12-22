@@ -89,6 +89,13 @@
         "default": true
       },
       {
+        "key": "repairLlmJson",
+        "type": "boolean",
+        "labelKey": "repairLlmJsonLabel",
+        "descriptionKey": "repairLlmJsonDesc",
+        "default": true
+      },
+      {
         "key": "bundleList",
         "type": "objectList",
         "labelKey": "bundleListLabel",

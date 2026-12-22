@@ -130,10 +130,7 @@ export async function resolveChatCredentials(
     apiKey = await resolveApiKeyFromPreset(preset)
   }
 
-  if (!apiKey) {
-    throw new ApiCredentialError('api_credential_not_configured')
-  }
-
+  // Local LLM 等可不配 Key；缺 Key 时出站省略 Authorization
   const baseUrl = normalizeChatBaseUrl(
     input.baseUrl?.trim() || preset?.baseUrl?.trim() || undefined,
   )
@@ -144,4 +141,10 @@ export async function resolveChatCredentials(
     preset,
     presetId: preset?.id ?? (presetId || null),
   }
+}
+
+/** 有 Key 才带 Bearer；空 Key 时不写 Authorization（本地兼容网关） */
+export function upstreamAuthHeaders(apiKey: string): Record<string, string> {
+  const key = apiKey.trim()
+  return key ? { Authorization: `Bearer ${key}` } : {}
 }

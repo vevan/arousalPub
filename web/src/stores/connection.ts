@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { usePromptsStore, type PromptPreset } from '@/stores/prompts'
 import { useApiKeysStore } from '@/stores/apiKeys'
 import {
@@ -381,12 +381,32 @@ export const useConnectionStore = defineStore('connection', () => {
   })
 
   const presetSelectItems = computed(() =>
-    presets.value.map((p) => ({
-      title: presetTitle(p),
-      value: p.id,
-      isGlobal: p.id === activePresetId.value,
-    })),
+    presets.value.map((p) => {
+      const live =
+        p.id === editingPresetId.value
+          ? { ...p, alias: alias.value }
+          : p
+      return {
+        title: presetTitle(live),
+        value: p.id,
+        isGlobal: p.id === activePresetId.value,
+      }
+    }),
   )
+
+  /** 编辑中的别名即时写回 presets，供下拉与其它引用同步 */
+  function syncEditingAliasToPresets(): void {
+    const id = editingPresetId.value
+    if (!id) return
+    const i = presets.value.findIndex((p) => p.id === id)
+    if (i < 0) return
+    if (presets.value[i].alias === alias.value) return
+    presets.value[i] = { ...presets.value[i], alias: alias.value }
+  }
+
+  watch(alias, () => {
+    syncEditingAliasToPresets()
+  })
 
   function presetTitle(p: ApiPreset): string {
     const a = p.alias.trim()

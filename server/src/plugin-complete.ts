@@ -2,6 +2,7 @@ import {
   ApiCredentialError,
   normalizeChatBaseUrl,
   resolveApiKeyFromPreset,
+  upstreamAuthHeaders,
 } from './api-credential-resolve.js'
 import { readApiSettingsFromFile } from './api-settings-file.js'
 import { buildPluginCompleteUpstreamPayload } from './plugin-upstream-payload.js'
@@ -136,9 +137,6 @@ export async function runPluginComplete(
     }
     throw e
   }
-  if (!apiKey) {
-    return { ok: false, code: 'api_credential_not_configured' }
-  }
 
   const model = (req.modelOverride?.trim() || preset.model || '').trim()
   if (!model) {
@@ -161,7 +159,7 @@ export async function runPluginComplete(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
+      ...upstreamAuthHeaders(apiKey),
     },
     body: JSON.stringify(payload),
   })

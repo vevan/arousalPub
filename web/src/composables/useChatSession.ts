@@ -227,6 +227,8 @@ export function useChatSession(props: ChatSessionProps) {
     )
   }
 
+  const conversationApiReady = computed(() => assertConversationApiReady())
+
   async function loadMessages() {
     await fetchTailMessages()
     emitTurnDataChanged()
@@ -615,6 +617,7 @@ export function useChatSession(props: ChatSessionProps) {
     assistantReasoning,
     reasoningCharsCount,
     assistantModelName,
+    conversationApiReady,
     send,
     onComposerKeydown,
     slideAssistant,

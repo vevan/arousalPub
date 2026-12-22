@@ -226,7 +226,10 @@ export function createChatCompletionRunner(deps: ChatCompletionDeps) {
 
   function assertApiReady(): boolean {
     if (deps.assertApiReady) return deps.assertApiReady()
-    return deps.conn.isApiKeyConfigured && deps.conn.model.trim().length > 0
+    return (
+      deps.conn.baseUrl.trim().length > 0 &&
+      deps.conn.model.trim().length > 0
+    )
   }
 
   function resolveModelId(): string {

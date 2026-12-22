@@ -244,6 +244,17 @@ function onConnUnsavedKeepEditing(): void {
   pendingNavTo.value = null
 }
 
+async function onConnUnsavedDiscard(): Promise<void> {
+  conn.discardPanelChangesToBaseline()
+  connectionSettingsRef.value?.discardConversationDraft?.()
+  if (connUnsavedReason.value === 'navigate') {
+    drawerRight.value = false
+    await proceedPendingNavigation()
+  } else {
+    closeConnectionDrawer()
+  }
+}
+
 const removeConnDirtyNavGuard = router.beforeEach((to, from) => {
   if (allowNextConnNav) {
     allowNextConnNav = false
@@ -966,6 +977,14 @@ onUnmounted(() => {
           }}
         </v-card-text>
         <v-card-actions>
+          <v-btn
+            variant="text"
+            color="error"
+            :disabled="connDrawerSaving"
+            @click="onConnUnsavedDiscard"
+          >
+            {{ $t('conn.unsavedCloseDiscard') }}
+          </v-btn>
           <v-spacer />
           <v-btn
             variant="text"

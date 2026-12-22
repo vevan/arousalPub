@@ -51,6 +51,8 @@
   "bundleItemSampleStateDesc": "模型应遵循的 JSON 结构示例；留空则使用内置或已合并字段",
   "validateSampleStateJsonLabel": "验证样本状态 JSON",
   "validateSampleStateJsonDesc": "开启后，样本 JSON 格式错误会在输入框下方提示，并阻止保存",
+  "repairLlmJsonLabel": "尝试自动修复 JSON",
+  "repairLlmJsonDesc": "Together / Separate 等模型产出：JSON.parse 失败时用 jsonrepair 再试一次。手动编辑与样本校验始终严格。",
   "bundleItemTemplateLabel": "面板模板 (Handlebars)",
   "bundleItemTemplateDesc": "左侧抽屉渲染模板，上下文为 data 与 meta",
   "bundleItemStylesheetLabel": "样式表",

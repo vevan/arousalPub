@@ -283,7 +283,6 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
 <template>
   <v-dialog
     v-model="open"
-    :width="dialogMaxWidth"
     :max-width="dialogMaxWidth"
     :scrollable="!fillTallFields"
     :persistent="isPersistent"
@@ -529,6 +528,15 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
 <style scoped>
 .plugin-form-dialog__card--tall {
   min-height: 0;
+  max-height: 100%;
+  overflow: hidden;
+}
+
+.plugin-form-dialog__card--tall :deep(> .v-card-title),
+.plugin-form-dialog__card--tall :deep(> .v-divider),
+.plugin-form-dialog__card--tall :deep(> .v-card-actions),
+.plugin-form-dialog__card--tall :deep(> .v-tabs) {
+  flex: 0 0 auto;
 }
 
 .plugin-form-dialog__fields {
@@ -540,7 +548,8 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
 .plugin-form-dialog__fields--tall {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
+  /* 定高时由内部 textarea/json 滚动，避免整卡被内容撑破 */
+  overflow: hidden;
 }
 
 .plugin-form-dialog__field {
@@ -563,12 +572,13 @@ function resourceSelectClearable(field: PluginFormFieldDef): boolean {
 .plugin-form-dialog__json--fill {
   flex: 1 1 auto;
   min-height: 0;
-  height: 100%;
+  overflow: hidden;
 }
 
 .plugin-form-dialog__json-editor {
   flex: 1 1 auto;
-  min-height: 12rem;
+  min-height: 0;
+  overflow: auto;
 }
 
 .plugin-form-dialog__textarea--fill {

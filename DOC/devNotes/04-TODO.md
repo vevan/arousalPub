@@ -8,10 +8,10 @@
 - [x] **API 配置窗口未保存关闭时「放弃更改」**（2026-12-22）— 关闭/离开前若有未保存改动，可放弃更改并恢复 baseline（含会话草稿预设切回）。
 - [x] **API 修改配置名后未及时更新**（2026-12-22）— 改 alias 即时写回 presets 并刷新下拉标题。
 - [ ] **各处提示收进「？」图标** — 字段说明类 hint 统一收入问号 tip，减少 persistent-hint 占位。
-- [ ] **图标字体本地化** — 图标字体随构建/部署本地提供，不依赖外网 CDN。
-- [x] **加高迹录修改窗口高度**（2026-12-22）— FormDialog 通用 `maxWidth`/`height`；迹录编辑弹窗 `80vw`×`80vh`，textarea/`json` 铺满。
+- [x] **图标字体本地化**（2026-12-22）— MDI 经 `@mdi/font` 随 Vite 打进 `dist/assets`（woff2），无 CDN；正文字体仍用 Google Fonts，离线回退系统栈（`style.css` `--font-ui` 等）。
+- [x] **加高迹录修改窗口高度**（2026-12-22）— FormDialog 通用 `maxWidth`/`height`；迹录编辑弹窗高度 `80vh`（宽度用宿主默认 max-width clamp），textarea/`json` 定高内滚动。
 - [x] **迹录修改尝试 JSON 编辑器**（2026-12-22）— FormDialog 通用 `json` 字段 + 宿主 `VanillaJsonEditor`（`vanilla-jsoneditor`）；迹录编辑弹窗改用 tree/text 编辑器。
-- [x] **迹录 LLM JSON 解析失败时 `jsonrepair` 一次修复**（2026-12-22）— 插件内 `parseLlmTraceKeeperJson`；手动 `normalizePatchState` / sample 仍严格；`jsonrepair` 为根 devDependency。见 `[DOC/devNotes/30](30-plugin-trace-keeper.md)` §2.2
+- [x] **迹录 LLM JSON 解析失败时 `jsonrepair` 一次修复**（2026-12-22）— 插件内 `parseLlmTraceKeeperJson`；全局开关 `repairLlmJson`（默认开）；手动 / sample 仍严格。见 `[DOC/devNotes/30](30-plugin-trace-keeper.md)` §2.2
 - [x] **连接面板基础连接 / 参数作用域重整**（2026-08-30）— 基础设定、全局参数、对话参数分开保存；连接入口为双列模态弹窗（窄屏顶部 Tab 切列），两列独立滚动，仅保留页脚统一保存；已移除对话 API Tab，Embedding 归入向量召回；进房按继承/独立打开全局或对话 Tab；`inheritGlobal` 快照保留 `apiConfigId` 与参数；打开面板禁止出站；展示/就绪读 `conversation-chat-effective`；无 panel-live。计划与契约见 [`DOC/devNotes/52`](52-connection-panel-scope.md)。
 - [x] **修复连接面板与会话独立主 API 设置互相回滚（GitHub #2）** — `maze` 当前构建已在真实浏览器稳定复现：① 会话关闭“继承全局主 API”后，在连接面板修改参数并“保存设置”，虽提示保存成功，表单仍立即被会话旧覆盖值灌回；选择“忽略”则新值暂时继续作为 panel-live 生效；② 连接面板存在新值时，打开或修改“本对话设置 → API”，连接面板会回滚到会话旧值。**已确认根因**：`documentPayload()` 先用 `syncFormToActivePreset()` 改写 `conn.presets`；`useConvBindings()` 对 presets 的 deep watch 随即重算会话 effective，触发 `ChatConversationView` hydration；hydration 在 PUT 返回前调用 `discardPanelChangesToBaseline()`，用旧 server baseline 恢复 presets/表单。PUT 虽已把新值写盘，随后 `captureServerPanelBaseline()` 捕获的却是被回滚的旧内存值，形成“磁盘新值、内存旧值”。**完成（2026-08-29）**：保存期间阻止旧会话快照回灌，成功响应后再捕获已提交状态为 baseline；新增真实 store + deep watcher + 延迟 PUT 回归测试并纳入标准 Web 测试。浏览器复测保存 `16000 → 15999` 后界面与磁盘均保持新值，对话覆盖仍仅含 `apiConfigId`，随后已恢复测试值为 `16000`。
 

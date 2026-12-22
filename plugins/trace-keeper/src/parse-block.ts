@@ -44,11 +44,15 @@ export function parseTraceKeeperJson(
   return weakValidateState(parsed) ? parsed : null
 }
 
-/** Together / Separate / 侧栏诊断：允许 jsonrepair 一次 */
+/**
+ * Together / Separate / 侧栏诊断用。
+ * @param repair 来自全局设置 `repairLlmJson`；为 false 时等同严格 JSON.parse
+ */
 export function parseLlmTraceKeeperJson(
   raw: string,
+  repair = true,
 ): Record<string, unknown> | null {
-  return parseTraceKeeperJson(raw, { repair: true })
+  return parseTraceKeeperJson(raw, { repair: repair === true })
 }
 
 /** 校验手动 patch / 编辑写回的 state（字符串或对象）；严格 JSON，不做 repair */
@@ -81,16 +85,18 @@ export function upsertTraceKeeperBlockInAssistant(
   return `${narrative}\n\n${block}`
 }
 
-/** 取助手正文中最后一个有效 trace 块（LLM 块：允许 jsonrepair 一次） */
+/** 取助手正文中最后一个有效 trace 块（LLM；repair 由全局设置决定） */
 export function extractTraceKeeperState(
   assistantContent: string,
+  opts?: { repair?: boolean },
 ): Record<string, unknown> | null {
   const content = assistantContent.trim()
   if (!content) return null
+  const repair = opts?.repair !== false
   let last: Record<string, unknown> | null = null
   for (const match of content.matchAll(BLOCK_RE)) {
     const inner = typeof match[1] === 'string' ? match[1] : ''
-    const state = parseLlmTraceKeeperJson(inner)
+    const state = parseLlmTraceKeeperJson(inner, repair)
     if (state) last = state
   }
   return last
@@ -115,9 +121,13 @@ function lastJsonParseError(raw: string): string | undefined {
 }
 
 /** 当前轮侧栏空态：诊断 active receive 正文（不落盘、不作 state fallback） */
-export function diagnoseAssistantTrace(assistantContent: string): AssistantTraceDiagnosis {
+export function diagnoseAssistantTrace(
+  assistantContent: string,
+  opts?: { repair?: boolean },
+): AssistantTraceDiagnosis {
   const content = assistantContent.trim()
   if (!content) return { kind: 'no_block' }
+  const repair = opts?.repair !== false
 
   BLOCK_RE.lastIndex = 0
   const blocks: string[] = []
@@ -131,7 +141,7 @@ export function diagnoseAssistantTrace(assistantContent: string): AssistantTrace
   for (const inner of blocks) {
     if (!inner.trim()) continue
     sawNonEmpty = true
-    const state = parseLlmTraceKeeperJson(inner)
+    const state = parseLlmTraceKeeperJson(inner, repair)
     if (state) return { kind: 'valid_json' }
     lastParseDetail = lastJsonParseError(inner)
   }

@@ -155,11 +155,15 @@ function resolveCurrentTurnEmptyReason(
   turn: TurnViewRef,
   epoch: number,
   segmentIndex: number,
+  repairLlmJson = true,
 ): { reason: PanelEmptyReason; detail?: string } {
   if (detectInvalidPluginState(turn, epoch, segmentIndex)) {
     return { reason: 'invalid_state' }
   }
-  const diagnosis = diagnoseAssistantTrace(activeReceiveContent(turn, segmentIndex))
+  const diagnosis = diagnoseAssistantTrace(
+    activeReceiveContent(turn, segmentIndex),
+    { repair: repairLlmJson },
+  )
   const reason = diagnosisToReason(diagnosis)
   const detail =
     diagnosis.kind === 'json_parse_failed' ? diagnosis.detail : undefined
@@ -176,6 +180,7 @@ export function resolvePanelView(
   epoch: number,
   pinned: PinnedTraceView | null,
   isSeparateRegenerating = false,
+  repairLlmJson = true,
 ): PanelViewResolved {
   if (turns.length === 0) {
     return {
@@ -333,6 +338,7 @@ export function resolvePanelView(
     viewingTurn,
     epoch,
     viewingSegmentIndex,
+    repairLlmJson,
   )
   return {
     kind: 'empty',

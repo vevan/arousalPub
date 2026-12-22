@@ -1,6 +1,7 @@
 import { PLUGIN_ID } from '../constants.js'
 import {
   DEFAULT_TRACE_BUNDLE,
+  repairLlmJsonEnabled,
   resolveTraceBundle,
   trackerEpochFromSettings,
 } from '../bundle-resolve.js'
@@ -192,9 +193,11 @@ export async function regenerateSeparateState(
     }
   }
 
+  const repair = repairLlmJsonEnabled(userSettings)
   // 优先整段 JSON；若模型仍包了 <ex-trace-keeper> 块则回退提取
   const state =
-    parseLlmTraceKeeperJson(content) ?? extractTraceKeeperState(content)
+    parseLlmTraceKeeperJson(content, repair) ??
+    extractTraceKeeperState(content, { repair })
   if (!state) {
     return {
       ok: false,

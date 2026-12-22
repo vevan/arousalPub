@@ -34,6 +34,13 @@ function sampleStateJsonValidationEnabled(
   return user.validateSampleStateJson !== false
 }
 
+/** 全局设置：LLM JSON 是否允许 jsonrepair（缺省 true） */
+export function repairLlmJsonEnabled(
+  userSettings?: Record<string, unknown> | null,
+): boolean {
+  return userSettings?.repairLlmJson !== false
+}
+
 function parseUserBundleEntry(
   raw: unknown,
   opts: { allowInvalidSampleJson: boolean },

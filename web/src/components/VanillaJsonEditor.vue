@@ -137,14 +137,25 @@ watch(
 
 <style scoped>
 .vanilla-json-editor {
+  box-sizing: border-box;
   width: 100%;
   height: 100%;
-  min-height: 12rem;
+  min-height: 0;
   overflow: hidden;
 }
 
 .vanilla-json-editor :deep(.jse-main) {
+  box-sizing: border-box;
   height: 100%;
+  max-height: 100%;
   border-radius: 4px;
+  overflow: hidden;
+}
+
+/* tree/text 内容区自带滚动；保证在定高弹窗内可见滚动条 */
+.vanilla-json-editor :deep(.jse-contents),
+.vanilla-json-editor :deep(.cm-editor),
+.vanilla-json-editor :deep(.cm-scroller) {
+  min-height: 0;
 }
 </style>

@@ -1373,6 +1373,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
             normalized.activeReceiveIndex,
             defaultSpeaker,
             undefined,
+            undefined,
             contentUnchanged ? undefined : syncedPlugins,
           )
         } else {

@@ -861,18 +861,26 @@ export async function rewriteStaleLinderaConfigsAtStartup(
     const userId = rawId.trim()
     if (!userId) continue
     for (const kind of LINDERA_DICT_KINDS) {
+      const dictDir = linderaDictDir(userId, kind)
       const cfg = linderaConfigPath(userId, kind)
-      let before: string | null = null
-      try {
-        if (existsSync(cfg)) before = await readFile(cfg, 'utf8')
-      } catch {
-        before = null
+      const cfgExists = existsSync(cfg)
+      // 未下载的规格直接跳过，避免对缺失目录做整套词典文件探测
+      if (!cfgExists && !existsSync(dictDir)) continue
+
+      const expected = linderaConfigYaml(dictDir)
+      if (cfgExists) {
+        try {
+          // 路径已对应当前 DATA_DIR 时不再 stat 词典大文件
+          if ((await readFile(cfg, 'utf8')) === expected) continue
+        } catch {
+          /* 读失败则走齐全检查后重写 */
+        }
       }
-      const ok = await ensureLinderaConfigCurrent(userId, kind)
-      if (!ok) continue
+
+      if (!(await hasCompleteLinderaDictionary(dictDir))) continue
       try {
-        const after = await readFile(cfg, 'utf8')
-        if (before !== after) rewritten += 1
+        await writeFile(cfg, expected, 'utf8')
+        rewritten += 1
       } catch {
         /* ignore */
       }

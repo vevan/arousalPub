@@ -30,21 +30,55 @@ export default defineConfig({
       }),
   ].filter(Boolean),
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes('node_modules')) return
-          if (id.includes('vuetify')) return 'vuetify'
-          if (id.includes('virtua')) return 'virtua'
-          if (id.includes('vue-i18n') || id.includes('@intlify')) return 'vue-i18n'
-          if (
-            id.includes('/vue/') ||
-            id.includes('/vue-router/') ||
-            id.includes('/pinia/')
-          ) {
-            return 'vue-vendor'
-          }
-          if (id.includes('marked')) return 'marked'
+        strictExecutionOrder: true,
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [
+            {
+              name: 'vuetify',
+              test: /node_modules[/\\]vuetify[/\\]/,
+              priority: 50,
+            },
+            {
+              name: 'virtua',
+              test: /node_modules[/\\]virtua[/\\]/,
+              priority: 45,
+            },
+            {
+              name: 'vue-i18n',
+              test: /node_modules[/\\](?:vue-i18n|@intlify)[/\\]/,
+              priority: 40,
+            },
+            {
+              name: 'vue-vendor',
+              test: /node_modules[/\\](?:@vue|vue-router|pinia|vue)[/\\]/,
+              priority: 35,
+            },
+            {
+              name: 'marked',
+              test: /node_modules[/\\]marked(?:-smartypants)?[/\\]/,
+              priority: 30,
+            },
+            {
+              name: 'codemirror',
+              test: /node_modules[/\\](?:@codemirror|@lezer|@marijn|style-mod|w3c-keyname|crelt|codemirror-wrapped-line-indent)[/\\]|node_modules[/\\]@replit[/\\]codemirror-indentation-markers[/\\]/,
+              priority: 25,
+              maxSize: 400_000,
+            },
+            {
+              name: 'jsoneditor-deps',
+              test: /node_modules[/\\](?:ajv|lodash-es|jmespath|jsonpath-plus|jsonrepair|immutable-json-patch|json-source-map|vanilla-picker|memoize-one|natural-compare-lite|fast-deep-equal|fast-uri|json-schema-traverse|require-from-string)[/\\]|node_modules[/\\](?:@jsonquerylang|@fortawesome)[/\\]/,
+              priority: 22,
+              maxSize: 400_000,
+            },
+            {
+              name: 'vanilla-jsoneditor',
+              test: /node_modules[/\\]vanilla-jsoneditor[/\\]/,
+              priority: 20,
+            },
+          ],
         },
       },
     },

@@ -70,6 +70,7 @@
 - [x] 向量召回设置独立 Tab 与信息架构对齐（2026-06-25 · `d276720`）：全局/对话 `vectorRecall` Tab · Tab 顺序「对话历史 → 资料库 → 向量召回」· 向量召回内分块（远期记忆 / 资料库 / API）· 对话「对话历史」Tab 与全局对齐 · `vuetify-overrides` 统一 switch 标签样式 — 见 `DOC/devNotes/03` §9.6
 - [x] 指导生成 · 指导修改（2026-07-01）：`guidance-generate` `mode: 'revise'` · `assistant-turn-footer` · `reviseSystemPrefix` 设置项 · `DOC/devNotes/09` §7.1、`DOC/devNotes/18` §3.3
 - [x] Web 首屏 bundle 体积优化（2026-07-01 · **已验收关闭**）：入口 JS ~1.55 MB → `index` ~190 KB（gzip ~59 KB）；`manualChunks`（vuetify / virtua / vue-i18n / vue-vendor / marked）· 路由与模态懒加载 · i18n 分 locale · `npm run build:analyze`。**不追** `@mdi/font` → `@mdi/js`（woff2 ~403 KB 保留）
+- [x] **JSON 编辑器 chunk 低于 500 kB**（2026-12-22）— Vite 8 改用 `rolldownOptions.output.codeSplitting`，异步拆 `vanilla-jsoneditor` / `codemirror` / `jsoneditor-deps`；`@marijn/find-cluster-break` 归入 codemirror，避免与 Vue 包装块循环引用。见 `[DOC/devNotes/03](03-实现细节.md)` §9.7
 - [x] 群聊设计定案（2026-07-01）：`DOC/devNotes/35-group-chat.md` — segment 模型、`/@`、裸 `@` 关闭、`[NEXT@Name]`、G0–G4 里程碑
 - [x] Composer Slash S0–S4（2026-07-01 / S3 2026-07-20 · **已归档**）：`submitComposer`、`/goto`、`/@`、插件 `registerComposerSlashCommand`、补全浮层 — 见 `[DOC/devNotes/36](36-composer-slash.md)` · 本文 **§已归档**
 - [x] 架构/接口变更时同步 `DOC/devNotes/01`–`03`（2026-07-02）：预设编辑/全局分离、`chat.index` 写锁与列表统计、群聊成员头像 — 见 `DOC/devNotes/03` §1.2、§7.1、§15.10 · `DOC/devNotes/35` §2.2

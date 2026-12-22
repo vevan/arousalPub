@@ -8,6 +8,7 @@ import {
   loadEnabledServerPlugins,
 } from './plugin-system/loader.js'
 import type { LoadedServerPlugin } from './plugin-system/types.js'
+import { normalizeResolveTurnPluginEntriesFromAssistantResult } from './plugin-system/resolve-turn-plugin-from-assistant-result.js'
 import {
   mergePluginPromptInjectionsIntoMessages,
   resolvePluginInjectionSpan,
@@ -247,24 +248,42 @@ export async function resolveTurnPluginEntriesFromAssistant(
   opts?: {
     plugins?: ChatPluginsBody | null
     conversationId?: string
+    receiveContentSync?: boolean
   },
-): Promise<TurnPluginEntry[]> {
+): Promise<{ entries: TurnPluginEntry[]; assistantContent: string }> {
   const loaded = await loadEnabledServerPlugins()
-  const api = createPluginServerHostApi()
   const out: TurnPluginEntry[] = []
-  const ctx = {
-    assistantContent,
-    plugins: opts?.plugins,
-    conversationId: opts?.conversationId,
-  }
+  let content = assistantContent
   for (const p of loaded) {
     if (typeof p.module.resolveTurnPluginEntriesFromAssistant !== 'function') {
       continue
     }
-    const entries = await p.module.resolveTurnPluginEntriesFromAssistant(ctx, api)
-    if (Array.isArray(entries)) out.push(...entries)
+    const api = createPluginServerHostApi(p.id)
+    try {
+      const raw = await p.module.resolveTurnPluginEntriesFromAssistant(
+        {
+          assistantContent: content,
+          plugins: opts?.plugins,
+          conversationId: opts?.conversationId,
+          ...(opts?.receiveContentSync === true
+            ? { receiveContentSync: true }
+            : {}),
+        },
+        api,
+      )
+      const normalized = normalizeResolveTurnPluginEntriesFromAssistantResult(raw)
+      if (typeof normalized.assistantContent === 'string') {
+        content = normalized.assistantContent
+      }
+      if (!normalized.skip) out.push(...normalized.entries)
+    } catch (e) {
+      console.warn(
+        `[resolveTurnPluginEntriesFromAssistant:${p.id}]`,
+        e instanceof Error ? e.message : e,
+      )
+    }
   }
-  return out
+  return { entries: out, assistantContent: content }
 }
 
 export function mergeTurnPluginEntries(

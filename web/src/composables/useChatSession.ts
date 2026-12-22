@@ -1,5 +1,4 @@
 import { useAuthStore } from '@/stores/auth'
-import { useApiKeysStore } from '@/stores/apiKeys'
 import { useConnectionStore } from '@/stores/connection'
 import { useConversationApiStore } from '@/stores/conversation-api'
 import { usePreferencesStore } from '@/stores/preferences'
@@ -59,7 +58,6 @@ export function useChatSession(props: ChatSessionProps) {
   const { t } = useI18n()
   const auth = useAuthStore()
   const conn = useConnectionStore()
-  const apiKeys = useApiKeysStore()
   const conversationApi = useConversationApiStore()
   const uiContext = useUiContextStore()
   const prefs = usePreferencesStore()
@@ -221,7 +219,6 @@ export function useChatSession(props: ChatSessionProps) {
   function assertConversationApiReady(): boolean {
     return isEffectiveConversationChatReady(
       conn,
-      apiKeys,
       conversationApi,
       props.conversationId,
     )

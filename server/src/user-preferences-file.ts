@@ -487,6 +487,16 @@ export async function updateGlobalEmbeddingApiSettings(
       patch,
     ),
   )
+  if (embeddingApi.provider === 'openai_compatible') {
+    const { requireApiKeyIfAuthEnabled } = await import(
+      './api-credential-resolve.js'
+    )
+    await requireApiKeyIfAuthEnabled({
+      useApiKeyAuth: embeddingApi.useApiKeyAuth,
+      apiKey: embeddingApi.apiKey,
+      apiKeyId: embeddingApi.apiKeyId,
+    })
+  }
   await writeUserPreferencesDocument({
     lorebook: prev.lorebook,
     history: prev.history,

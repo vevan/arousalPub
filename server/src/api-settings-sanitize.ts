@@ -3,7 +3,10 @@ import {
   type ApiPreset,
   type ApiSettingsDocument,
 } from './api-settings-file.js'
-import { isApiKeyConfiguredForPreset } from './api-credential-resolve.js'
+import {
+  isApiKeyConfiguredForPreset,
+  requireApiKeyIfAuthEnabled,
+} from './api-credential-resolve.js'
 
 export type ApiPresetPublic = Omit<ApiPreset, 'apiKey'> & {
   keyConfigured: boolean
@@ -50,7 +53,8 @@ export async function mergeApiSettingsPut(
   const prevById = new Map((existing?.presets ?? []).map((p) => [p.id, p]))
   const savedAt = new Date().toISOString()
 
-  const presets: ApiPreset[] = body.presets.map((incoming) => {
+  const presets: ApiPreset[] = []
+  for (const incoming of body.presets) {
     const prev = prevById.get(incoming.id)
     const base = prev ?? ({
       ...incoming,
@@ -62,14 +66,33 @@ export async function mergeApiSettingsPut(
       apiKey = incoming.apiKey ?? ''
     }
 
-    return {
+    const useApiKeyAuth = Object.prototype.hasOwnProperty.call(
+      incoming,
+      'useApiKeyAuth',
+    )
+      ? incoming.useApiKeyAuth !== false
+      : base.useApiKeyAuth !== false
+
+    if (!useApiKeyAuth && prev && !apiKey.trim() && (prev.apiKey ?? '').trim()) {
+      apiKey = prev.apiKey
+    }
+
+    presets.push({
       ...base,
       ...incoming,
       apiKey,
-    }
-  })
+      useApiKeyAuth,
+    })
+  }
 
   assertValidPresets(presets)
+  for (const preset of presets) {
+    await requireApiKeyIfAuthEnabled({
+      useApiKeyAuth: preset.useApiKeyAuth,
+      apiKey: preset.apiKey,
+      apiKeyId: preset.apiKeyId,
+    })
+  }
 
   return {
     version: 1,

@@ -2,6 +2,7 @@
 import HybridFtsAssetSettings from '@/components/settings/HybridFtsAssetSettings.vue'
 import { usePreferencesStore } from '@/stores/preferences'
 import { apiFetch } from '@/utils/api-fetch'
+import { translateApiError } from '@/utils/api-error-message'
 import { coreNotify } from '@/utils/core-notify'
 import {
   formatHybridFtsSpec,
@@ -442,11 +443,12 @@ async function submitReindex() {
         error?: string
         detail?: string
       }
-      reindexError.value =
-        errBody.detail ||
-        (errBody.error
-          ? t(`api.errors.${errBody.error}`, errBody.error)
-          : t('knowledgeBases.reindexFailed'))
+      reindexError.value = errBody.error
+        ? translateApiError(errBody.error)
+        : errBody.detail || t('knowledgeBases.reindexFailed')
+      if (errBody.detail && errBody.detail !== errBody.error) {
+        reindexError.value += `: ${errBody.detail}`
+      }
       coreNotify(t('knowledgeBases.reindexFailed'), reindexError.value, {
         level: 'error',
       })
@@ -470,8 +472,12 @@ async function submitReindex() {
         return
       }
       if (ev.type === 'error') {
-        reindexError.value = ev.error || t('knowledgeBases.reindexFailed')
-        if (ev.detail) reindexError.value += `: ${ev.detail}`
+        reindexError.value = ev.error
+          ? translateApiError(ev.error)
+          : t('knowledgeBases.reindexFailed')
+        if (ev.detail && ev.detail !== ev.error) {
+          reindexError.value += `: ${ev.detail}`
+        }
         return
       }
       if (ev.type === 'done') {

@@ -8,6 +8,19 @@ export interface PluginConfirmOptions {
   confirmColor?: string
 }
 
+export interface PluginChooseButton {
+  id: string
+  label: string
+  color?: string
+}
+
+export interface PluginChooseOptions {
+  title: string
+  body: string
+  cancelLabel?: string
+  buttons: PluginChooseButton[]
+}
+
 interface ConfirmState extends PluginConfirmOptions {
   confirmLabel: string
   cancelLabel: string
@@ -34,6 +47,34 @@ export function resolvePluginConfirm(value: boolean): void {
   const state = pluginConfirmOpen.value
   if (!state) return
   pluginConfirmOpen.value = null
+  state.resolve(value)
+}
+
+interface ChooseState extends PluginChooseOptions {
+  cancelLabel: string
+  resolve: (value: string | null) => void
+}
+
+export const pluginChooseOpen = ref<ChooseState | null>(null)
+
+export function showPluginChoose(
+  opts: PluginChooseOptions,
+): Promise<string | null> {
+  return new Promise((resolve) => {
+    pluginChooseOpen.value = {
+      title: opts.title,
+      body: opts.body,
+      cancelLabel: opts.cancelLabel ?? 'Cancel',
+      buttons: opts.buttons,
+      resolve,
+    }
+  })
+}
+
+export function resolvePluginChoose(value: string | null): void {
+  const state = pluginChooseOpen.value
+  if (!state) return
+  pluginChooseOpen.value = null
   state.resolve(value)
 }
 

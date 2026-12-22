@@ -318,6 +318,9 @@ async function batchUpdateConversationTurnsUnsafe(
         patch.activeReceiveIndex,
         patch.segmentIndex ?? patch.activeSegmentIndex,
       )
+      if (Array.isArray(patch.plugins)) {
+        turn.plugins = patch.plugins as TurnRecord['plugins']
+      }
       pendingUpserts.push({
         turn,
         chunkName: first.fileName,

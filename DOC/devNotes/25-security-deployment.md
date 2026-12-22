@@ -257,9 +257,11 @@ UI 文案：可覆盖 `thinking` 等扩展字段；不可改 `messages`/`model`/
 
 ### 15.1 服务端隔离
 
-- **GET 脱敏**：`/api/api-keys`、`/api/settings`、`/api/user-preferences` 不返回明文 key（`keyConfigured` / 省略字段）。
-- **PUT merge**：省略 `apiKey`/`key` 保留磁盘原值；显式 `""` 清空。
-- **出站**：`POST /api/chat`、`POST /api/models`、embedding 由 `api-credential-resolve` / `embedding-credential-resolve` 读盘拼 `Authorization`；body **不要求** `apiKey`。
+- **GET 脱敏**：`/api/api-keys`、`/api/settings`、`/api/user-preferences` 不返回明文 key（`keyConfigured` / 省略字段）。`keyConfigured` 反映磁盘已存 Key，关闭认证后仍可为 true。
+- **`useApiKeyAuth`（缺省开）**：仅显式 `false` 关闭。开启且无有效 Key → 保存 / 出站 / 连通性测试失败（`api_key_auth_required`；密钥库引用失效 `api_key_ref_invalid`）。关闭：保留已存 Key，请求不写 `Authorization`。
+- **PUT merge**：省略 `apiKey`/`key` 保留磁盘原值；认证开启时显式 `""` 清空。认证关闭且提交空 Key 时保留磁盘 Key。
+- **出站**：`POST /api/chat`、`POST /api/models`、embedding 由 `api-credential-resolve` / `embedding-credential-resolve` 读盘拼 `Authorization`；body **不要求** `apiKey`。有非空 Key 才带 Bearer。
+- **检索降级**：对话期 memory / lore / knowledge / agent 检索在 Embedding 认证开启且无 Key 时跳过向量召回；重建索引、测试、保存仍报错。本地 Embedding 一般关认证。
 - **Reveal**：`POST /api/api-keys/:id/reveal` 校验**登录密码**后一次性返回；前端不持久化。
 
 实现：`server/src/api-credential-resolve.ts`、`api-keys-file.ts`、`api-settings-file.ts`；前端 `install-authenticated-fetch`、`ConnectionSettingsCard`。

@@ -45,10 +45,19 @@ const usePanelFormCredentials = computed(
 )
 
 const canFetchModels = computed(() => {
+  const hasBase = usePanelFormCredentials.value
+    ? Boolean(conn.baseUrl.trim() || resolvedPreset.value?.baseUrl?.trim())
+    : Boolean(resolvedPreset.value?.baseUrl?.trim())
+  if (!hasBase) return false
   if (usePanelFormCredentials.value) {
-    return Boolean(conn.baseUrl.trim() || resolvedPreset.value?.baseUrl?.trim())
+    if (conn.useApiKeyAuth && !conn.isApiKeyConfigured) return false
+    return true
   }
-  return Boolean(resolvedPreset.value?.baseUrl?.trim())
+  const preset = resolvedPreset.value
+  if (preset && preset.useApiKeyAuth !== false && !preset.keyConfigured) {
+    return false
+  }
+  return true
 })
 
 const filteredModels = computed(() => {
@@ -86,10 +95,13 @@ async function fetchModels() {
     if (usePanelFormCredentials.value) {
       const formBase = conn.baseUrl.trim()
       if (formBase) body.baseUrl = formBase
-      if (conn.apiKeyDraftDirty && conn.apiKey.trim()) {
-        body.apiKey = conn.apiKey.trim()
-      } else {
-        body.apiKeyId = conn.apiKeyId
+      body.useApiKeyAuth = conn.useApiKeyAuth
+      if (conn.useApiKeyAuth) {
+        if (conn.apiKeyDraftDirty && conn.apiKey.trim()) {
+          body.apiKey = conn.apiKey.trim()
+        } else {
+          body.apiKeyId = conn.apiKeyId
+        }
       }
     }
     const res = await fetch('/api/models', {

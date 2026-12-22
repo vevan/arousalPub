@@ -338,6 +338,11 @@ export interface ResolveTurnPluginEntriesFromAssistantContext {
   assistantContent: string
   plugins?: ChatPluginsBody | null
   conversationId?: string
+  /**
+   * PATCH / 编辑：按 receive 正文同步 turn.plugins 时为 true。
+   * 插件可返回 `null` 表示跳过（保留既有 receive 快照）；`[]` 表示清除该 receive 下本插件条目。
+   */
+  receiveContentSync?: boolean
 }
 
 export interface PluginServerActionTurnMerge {
@@ -379,7 +384,22 @@ export interface PluginServerModule {
   resolveTurnPluginEntriesFromAssistant?: (
     ctx: ResolveTurnPluginEntriesFromAssistantContext,
     api: PluginServerHostApi,
-  ) => TurnPluginEntry[] | Promise<TurnPluginEntry[]>
+  ) =>
+    | TurnPluginEntry[]
+    | null
+    | {
+        entries: TurnPluginEntry[] | null
+        /** 插件改写后的 assistant 正文；缺省表示不改 */
+        assistantContent?: string
+      }
+    | Promise<
+        | TurnPluginEntry[]
+        | null
+        | {
+            entries: TurnPluginEntry[] | null
+            assistantContent?: string
+          }
+      >
   /** DOC/devNotes/39 · completeWithContext 步骤 1 后格式化 blocks（插件 hook） */
   formatPluginContextBlocks?: (
     resolved: import('../shared/plugin-context-blocks.js').PluginContextBlocksSuccess,

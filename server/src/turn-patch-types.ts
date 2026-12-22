@@ -14,6 +14,8 @@ export interface TurnContentPatchInput {
   /** 多 segment turn：更新指定 segment（regenerate/swipe/编辑） */
   segmentIndex?: number
   activeSegmentIndex?: number
+  /** 正文变更后由宿主重解析的 turn.plugins；缺省表示不改 */
+  plugins?: unknown[]
 }
 
 export type ParseTurnPatchResult =

@@ -10,6 +10,8 @@ export interface EmbeddingApiSettings {
   apiKey: string
   /** 引用 api-keys.json 条目 id */
   apiKeyId?: string | null
+  /** 缺省视为 true：开启后必须有可用 Key，出站才带 Authorization */
+  useApiKeyAuth?: boolean
   embeddingModel: string
   /**
    * OpenAI 兼容 `dimensions`；null 表示不传（使用模型默认输出维度）。
@@ -22,6 +24,7 @@ export const EMBEDDING_API_SETTINGS_DEFAULTS: EmbeddingApiSettings = {
   baseUrl: 'https://api.openai.com/v1',
   apiKey: '',
   apiKeyId: null,
+  useApiKeyAuth: true,
   embeddingModel: 'text-embedding-3-small',
   embeddingDimensions: null,
 }
@@ -50,6 +53,7 @@ export function normalizeEmbeddingApiSettings(
     typeof raw?.apiKeyId === 'string' && raw.apiKeyId.trim()
       ? raw.apiKeyId.trim()
       : null
+  const useApiKeyAuth = raw?.useApiKeyAuth !== false
   const embeddingModel =
     typeof raw?.embeddingModel === 'string' && raw.embeddingModel.trim()
       ? raw.embeddingModel.trim()
@@ -65,6 +69,7 @@ export function normalizeEmbeddingApiSettings(
     baseUrl,
     apiKey,
     apiKeyId,
+    useApiKeyAuth,
     embeddingModel,
     embeddingDimensions,
   }
@@ -80,6 +85,13 @@ export function mergeEmbeddingApiPatch(
     ...patch,
   }
   if (!Object.prototype.hasOwnProperty.call(patch, 'apiKey')) {
+    merged.apiKey = saved.apiKey
+  }
+  if (
+    merged.useApiKeyAuth === false &&
+    !(merged.apiKey ?? '').trim() &&
+    (saved.apiKey ?? '').trim()
+  ) {
     merged.apiKey = saved.apiKey
   }
   return merged

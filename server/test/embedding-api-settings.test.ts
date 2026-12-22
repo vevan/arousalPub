@@ -83,6 +83,7 @@ describe('embedding provider settings', () => {
       provider: 'openai_compatible',
       embeddingModel: 'legacy-model',
       embeddingDimensions: 768,
+      apiKey: 'test-key',
     })
     assert.equal(
       embeddingIndexMatchesProvider({

@@ -25,7 +25,7 @@ import { usePluginPermissionsStore } from '@/stores/plugin-permissions'
 import { apiFetch } from '@/utils/api-fetch'
 import { unregisterComposerSlashCommandsForPlugin } from '@/utils/composer-slash-registry'
 import { fingerprintTurnReceives } from '@/utils/group-chat-turn'
-import { onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 type ChatSession = ReturnType<typeof useChatSession>
 
@@ -54,6 +54,7 @@ export function usePluginHost(
     openForm,
     formSubmitting,
     slotButtonRevision,
+    dispose: disposePluginWebHost,
   } = createPluginWebHost(session)
   const registry = ref<PluginRegistryPublicEntry[]>([])
   const loadError = ref('')
@@ -195,6 +196,10 @@ export function usePluginHost(
     const entry = registry.value.find((e) => e.id === id)
     if (entry) await ensurePluginLoaded(entry)
   }
+
+  onBeforeUnmount(() => {
+    disposePluginWebHost()
+  })
 
   onMounted(() => {
     void (async () => {

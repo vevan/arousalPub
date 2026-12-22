@@ -442,8 +442,10 @@ export const usePreferencesStore = defineStore('preferences', () => {
   const embeddingBaseUrl = ref(readStoredEmbeddingBaseUrl())
   const embeddingApiKey = ref('')
   const embeddingKeyConfigured = ref(false)
+  const embeddingLoadedApiKeyId = ref<string | null>(null)
   const embeddingApiKeyDirty = ref(false)
   const embeddingApiKeyId = ref<string | null>(readStoredEmbeddingApiKeyId())
+  const embeddingUseApiKeyAuth = ref(true)
   const embeddingModel = ref(readStoredEmbeddingModel())
   const embeddingDimensions = ref<number | null>(readStoredEmbeddingDimensions())
   const chatFontSizeRem = ref(readStoredChatFontSizeRem())
@@ -514,6 +516,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
       baseUrl: embeddingBaseUrl.value,
       apiKey: embeddingApiKey.value,
       apiKeyId: embeddingApiKeyId.value,
+      useApiKeyAuth: embeddingUseApiKeyAuth.value,
       embeddingModel: embeddingModel.value,
       embeddingDimensions: embeddingDimensions.value,
     })
@@ -521,10 +524,15 @@ export const usePreferencesStore = defineStore('preferences', () => {
       provider: n.provider,
       baseUrl: n.baseUrl,
       apiKeyId: embeddingApiKeyId.value,
+      useApiKeyAuth: embeddingUseApiKeyAuth.value,
       embeddingModel: n.embeddingModel,
       embeddingDimensions: n.embeddingDimensions,
     }
-    if (embeddingApiKeyDirty.value && !embeddingApiKeyId.value) {
+    if (
+      embeddingUseApiKeyAuth.value &&
+      embeddingApiKeyDirty.value &&
+      !embeddingApiKeyId.value
+    ) {
       patch.apiKey = embeddingApiKey.value
     }
     return patch
@@ -537,11 +545,19 @@ export const usePreferencesStore = defineStore('preferences', () => {
       baseUrl: embeddingBaseUrl.value,
       apiKey: embeddingApiKey.value,
       apiKeyId: embeddingApiKeyId.value,
+      useApiKeyAuth: embeddingUseApiKeyAuth.value,
       embeddingModel: embeddingModel.value,
       embeddingDimensions: embeddingDimensions.value,
     })
     if (n.embeddingDimensions !== embeddingDimensions.value) {
       embeddingDimensions.value = n.embeddingDimensions
+      return
+    }
+    if (
+      n.provider === 'openai_compatible' &&
+      embeddingUseApiKeyAuth.value &&
+      !isEmbeddingKeyConfigured.value
+    ) {
       return
     }
     const patch = buildEmbeddingServerPatch()
@@ -553,7 +569,9 @@ export const usePreferencesStore = defineStore('preferences', () => {
       await patchGlobalEmbeddingApiToServer(patch)
       embeddingLastSyncedPatch = snap
       if (embeddingApiKeyDirty.value) {
-        embeddingKeyConfigured.value = embeddingApiKey.value.trim().length > 0
+        if (embeddingUseApiKeyAuth.value) {
+          embeddingKeyConfigured.value = embeddingApiKey.value.trim().length > 0
+        }
         embeddingApiKey.value = ''
         embeddingApiKeyDirty.value = false
       }
@@ -872,6 +890,8 @@ export const usePreferencesStore = defineStore('preferences', () => {
     embeddingApiKeyDirty.value = false
     embeddingKeyConfigured.value = Boolean(raw?.keyConfigured)
     embeddingApiKeyId.value = n.apiKeyId ?? null
+    embeddingLoadedApiKeyId.value = n.apiKeyId ?? null
+    embeddingUseApiKeyAuth.value = n.useApiKeyAuth !== false
     embeddingModel.value = n.embeddingModel
     embeddingDimensions.value = n.embeddingDimensions
     persistEmbeddingLocal()
@@ -1361,7 +1381,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
   )
 
   watch(
-    [embeddingProvider, embeddingApiKeyId, embeddingDimensions],
+    [embeddingProvider, embeddingApiKeyId, embeddingUseApiKeyAuth, embeddingDimensions],
     scheduleEmbeddingPatch,
     { flush: 'post' },
   )
@@ -1611,14 +1631,23 @@ export const usePreferencesStore = defineStore('preferences', () => {
   }
 
   const isEmbeddingKeyConfigured = computed(() => {
-    if (embeddingApiKeyDirty.value && embeddingApiKey.value.trim()) return true
-    if (embeddingKeyConfigured.value) return true
-    if (embeddingApiKeyId.value) {
+    if (embeddingApiKeyDirty.value) return Boolean(embeddingApiKey.value.trim())
+    const formKeyId =
+      typeof embeddingApiKeyId.value === 'string' && embeddingApiKeyId.value.trim()
+        ? embeddingApiKeyId.value.trim()
+        : null
+    const savedKeyId =
+      typeof embeddingLoadedApiKeyId.value === 'string' &&
+      embeddingLoadedApiKeyId.value.trim()
+        ? embeddingLoadedApiKeyId.value.trim()
+        : null
+    if (formKeyId) {
+      if (formKeyId === savedKeyId && embeddingKeyConfigured.value) return true
       const keychain = useApiKeysStore()
-      const entry = keychain.findById(embeddingApiKeyId.value)
-      if (entry?.keyConfigured) return true
+      const entry = keychain.findById(formKeyId)
+      return Boolean(entry?.keyConfigured)
     }
-    return false
+    return Boolean(!savedKeyId && embeddingKeyConfigured.value)
   })
 
   function setEmbeddingDimensions(n: number | null) {
@@ -1684,6 +1713,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
     embeddingBaseUrl,
     embeddingApiKey,
     embeddingApiKeyId,
+    embeddingUseApiKeyAuth,
     embeddingKeyConfigured,
     embeddingApiKeyDirty,
     isEmbeddingKeyConfigured,

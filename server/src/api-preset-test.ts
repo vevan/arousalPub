@@ -34,6 +34,7 @@ export interface ApiPresetTestInput {
   apiKeyId?: string | null
   /** 连接面板未保存的草稿 Key（仅当次请求） */
   apiKey?: string | null
+  useApiKeyAuth?: boolean
 }
 
 export interface ApiPresetTestSuccess {
@@ -75,6 +76,9 @@ export async function testApiPresetConnectivity(
         apiKey: input.apiKey,
         ...(Object.prototype.hasOwnProperty.call(input, 'apiKeyId')
           ? { apiKeyId: input.apiKeyId }
+          : {}),
+        ...(Object.prototype.hasOwnProperty.call(input, 'useApiKeyAuth')
+          ? { useApiKeyAuth: input.useApiKeyAuth }
           : {}),
       }),
     )

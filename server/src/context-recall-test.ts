@@ -33,6 +33,7 @@ import {
   parseHybridFtsSettingsStrict,
   resolveEffectiveHybridFtsSettings,
 } from './hybrid-fts-settings.js'
+import { isApiCredentialError } from './api-credential-resolve.js'
 import { resolveEmbeddingApiCredentials } from './embedding-credential-resolve.js'
 import { embeddingIndexMatchesProvider } from './embedding-profile.js'
 
@@ -231,14 +232,26 @@ export async function runContextRecallTest(
     embeddingError = 'embedding_unavailable'
   } else {
     // 与 memory-pipeline 一致：戳记 mismatch 时硬跳过，禁止用新 tokenizer 查旧 FTS / 静默纯向量兜底
-    const provider = await resolveEmbeddingApiCredentials(conversationId)
-    const memoryIndexReady = isConversationMemoryIndexReadyForRecall(
-      idx,
-      provider,
-      effectiveMemoryHybridFts,
+    let provider: Awaited<ReturnType<typeof resolveEmbeddingApiCredentials>> | null =
+      null
+    try {
+      provider = await resolveEmbeddingApiCredentials(conversationId)
+    } catch (e) {
+      if (!isApiCredentialError(e)) throw e
+      embeddingError = e.code
+    }
+    const memoryIndexReady = Boolean(
+      provider &&
+        isConversationMemoryIndexReadyForRecall(
+          idx,
+          provider,
+          effectiveMemoryHybridFts,
+        ),
     )
 
-    if (!memoryIndexReady) {
+    if (!provider) {
+      embeddingError = embeddingError ?? 'embedding_unavailable'
+    } else if (!memoryIndexReady) {
       embeddingError = 'memory_index_stale'
     } else {
       const recentTurnIds = new Set(

@@ -40,6 +40,8 @@ export interface ApiPreset {
   streamIncludeUsage: boolean
   linkedPromptPresetId?: string | null
   apiKeyId?: string | null
+  /** 缺省视为 true：开启后必须有可用 Key，出站才带 Authorization */
+  useApiKeyAuth?: boolean
 }
 
 export interface ApiSettingsDocument {
@@ -141,6 +143,7 @@ function normalizeDocumentFromDisk(
         typeof m.apiKeyId === 'string' && m.apiKeyId.trim()
           ? m.apiKeyId.trim()
           : null,
+      useApiKeyAuth: m.useApiKeyAuth !== false,
     }
     return presetDiskToMemory(withMeta, userId)
   })

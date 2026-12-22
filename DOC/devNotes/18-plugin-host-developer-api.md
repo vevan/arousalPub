@@ -119,7 +119,7 @@ export function register(host: PluginWebHost) {
 }
 ```
 
-**表单字段 `type`**：`text`、`textarea`、`json`、`integer`、`radio`、`apiPreset`、`lorebook`、`checkboxGroup`；支持 `visibleWhen`（单条件或**数组 AND**）、`readOnly`、`persistent`、`skipKey` / `extraAction*` 等（见 `PluginFormDialogDef`）。`titleKeys` / `submitKeys` 为 **`Record<string, string>`**，按 `String(model.mode)` 查表（模式名由插件自定）。integer 可选 **`min` / `max`**。textarea 可选 **`rows` / `maxRows`**。`json` 字段为字符串化 JSON，宿主用 `vanilla-jsoneditor` 薄封装编辑。弹窗可选 **`maxWidth` / `height`**（CSS 长度或 px 数字；`height` 时 textarea/`json` 铺满剩余高度）。
+**表单字段 `type`**：`text`、`textarea`、`json`、`integer`、`radio`、`apiPreset`、`lorebook`、`checkboxGroup`；支持 `visibleWhen`（单条件或**数组 AND**）、`readOnly`、`persistent`、`skipKey` / `extraAction*` 等（见 `PluginFormDialogDef`）。`titleKeys` / `submitKeys` 为 **`Record<string, string>`**，按 `String(model.mode)` 查表（模式名由插件自定）。integer 可选 **`min` / `max`**。textarea 可选 **`rows` / `maxRows`**。`json` 字段为字符串化 JSON，宿主用 `vanilla-jsoneditor` 薄封装编辑。弹窗可选 **`maxWidth` / `height`**（CSS 长度或 px 数字；`maxWidth` 缺省跟随全站 dialog clamp，显式设置才覆盖；`height` 时卡片定高，textarea/`json` 铺满剩余高度）。
 
 **表单 Tab（可选）**：`tabs?: { id, labelKey, submitKey? }[]`，激活 id 存 `model[tabField]`（默认 `tab`）；`tabsVisible?: (model) => boolean` 按 mode 等隐藏。字段用 `visibleWhen: { field: 'tab', equals: '…' }` 切换。
 
@@ -149,6 +149,7 @@ export function register(host: PluginWebHost) {
 | `onTurnDataChanged(handler)` | swipe / `turn.plugins` 等轮次数据变更 |
 | `onGeneratingChanged(handler)` | `session.loading` 或 `regeneratingTurnOrdinal` 变化（等待回复 UI 等） |
 | `onBranchCreated(handler)` | 新分支已由 UI 创建；事件含 `conversationId`、`parentBranchPath`、`branchPath`。创建流程会等待 handler 完成，适合冻结插件分支状态 |
+| `onBeforeAssistantContentSave(handler)` | 助手正文保存前；返回改写后的 `content`，`null` 取消保存。宿主不解释正文语义 |
 
 返回 **取消订阅函数**。持久化类逻辑优先用 `onAssistantReplyPersisted`；`onBranchCreated` handler 可返回 Promise。
 
@@ -382,6 +383,7 @@ const data = await host.plugin.runAction('my-action', {
 |------|------|
 | `notify(title, body?, opts?)` | **唯一通知出口**（[`DOC/devNotes/40`](40-notification-center.md)）：经 store 入队浮层 + 立即写入列表；`snackbar` 默认 true |
 | `confirm(opts)` | 确认框 → `Promise<boolean>` |
+| `choose(opts)` | 多按钮选择 → `Promise<string \| null>`（取消为 `null`） |
 | `openFormDialog(...)` | 同顶层 `openFormDialog` |
 | `progress(opts)` | 进度条；`indeterminate`、`abortable` + `abortLabel` |
 | `clearProgress()` | 清除进度（预览弹框前应调用，避免遮罩挡住对话框） |
@@ -447,7 +449,7 @@ const data = await host.plugin.runAction('my-action', {
 | `resolveAfterAssemblePromptsAddition(ctx, api)` | `/api/chat` 组装 messages 之后（推荐） | 返回注入描述符（规划：`chat` depth + order）；宿主 post-user 区归并 + token 预算。定案见 **`DOC/devNotes/38`** §3 |
 | `afterAssemblePrompts(ctx, api)` | 同上 | 整表替换（guidance-generate）；**规划**迁描述符后降为 escape hatch |
 | `resolveTurnPluginEntries(plugins, api)` | 落盘前 | 写入 `turn.plugins[]` 条目（body 侧） |
-| `resolveTurnPluginEntriesFromAssistant(plugins, assistantText, api)` | 落盘前 | 从 assistant 解析 → 条目 |
+| `resolveTurnPluginEntriesFromAssistant(ctx, api)` | 落盘前 | 从 assistant 解析 → 条目；可返回 `{ entries, assistantContent? }` 回写正文。宿主先跑 persist 正则再调本 hook，保证回写正文与快照同源。`null` 跳过；`[]` 清除 receive-scoped 条目 |
 | **`onBundleImported(ctx, api)`**（**规划**） | **`importBundle` 解压成功后** | 插件校验 bundle 并写 **`catalog-manifest.json`** 等；见 §3.15 |
 | **`runPluginAction(action, body, api)`** | `POST …/actions/:action` | manifest `serverActions` 自定义动作（替代 per-plugin 路由） |
 | `formatPluginContextBlocks(resolved, ctx)` | completeWithContext 步骤 1 后 | 插件 format blocks；`ctx.anchorToTurn` |
@@ -712,4 +714,5 @@ class PluginHostApiError {
 | 2026-08-14 | §3.5：`hasPluginHold`；hold 仅由持有者释放。§8.4：`onPluginSettingsChanged` 按 pluginId 订阅并过滤当前会话；`onBranchCreated` 须可退订 |
 | 2026-09-04 | §4.2 / §5.1：`pluginData` 与权限 **`plugin.data`** |
 | 2026-09-04 | §4.2：`pluginData` 单层文件名、30 MiB 上限、同 scope 串行、原子写 |
-| 2026-12-22 | FormDialog：字段类型 **`json`**（宿主 `VanillaJsonEditor` / `vanilla-jsoneditor`，model 为字符串化 JSON）；弹窗 **`maxWidth` / `height`**（定高时 textarea/`json` 铺满） |
+| 2026-12-22 | FormDialog：字段类型 **`json`**（宿主 `VanillaJsonEditor` / `vanilla-jsoneditor`，model 为字符串化 JSON）；弹窗 **`maxWidth` / `height`**（`maxWidth` 缺省全站 clamp；`height` 定高时 textarea/`json` 铺满） |
+| 2026-12-22 | `host.ui.choose` 多按钮选择；`lifecycle.onBeforeAssistantContentSave`；`resolveTurnPluginEntriesFromAssistant` 可返回 `{ entries, assistantContent? }` 以回写正文 |

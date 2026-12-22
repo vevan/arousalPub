@@ -130,7 +130,14 @@ export async function createEmbedding(
   const { resolveEmbeddingApiCredentials } = await import(
     './embedding-credential-resolve.js'
   )
-  const creds = await resolveEmbeddingApiCredentials(conversationId)
+  let creds
+  try {
+    creds = await resolveEmbeddingApiCredentials(conversationId)
+  } catch (e) {
+    const { isApiCredentialError } = await import('./api-credential-resolve.js')
+    if (isApiCredentialError(e)) return null
+    throw e
+  }
   if (!creds) return null
   const out = await createEmbeddingWithCredentials(creds, text)
   if ('error' in out) {

@@ -1,4 +1,5 @@
 import type { ChatTurnItem, PersistTurnToServerResult } from '@/types/chat-turn'
+import { runAssistantContentSaveGuards } from '@/plugins/assistant-content-save-guards'
 import { assistantText } from '@/utils/chat-turn-display'
 import { deleteTurnOnServer } from '@/utils/chat-messages'
 import { getActiveSegmentIndex, getTurnSegments } from '@/utils/group-chat-turn'
@@ -88,9 +89,16 @@ export function useTurnEditDelete(opts: {
       const segments = getTurnSegments(turn)
       const seg = segments[segIdx]
       if (!seg) return
+      const guarded = await runAssistantContentSaveGuards({
+        conversationId: opts.getConversationId(),
+        turnOrdinal: turn.turnOrdinal,
+        segmentIndex: segIdx,
+        content: text,
+      })
+      if (guarded == null) return
       const ai = seg.activeReceiveIndex
       const newReceives = seg.receives.map((r, j) =>
-        j === ai ? { ...r, content: text } : r,
+        j === ai ? { ...r, content: guarded } : r,
       )
       const nextSegments = [...segments]
       nextSegments[segIdx] = { ...seg, receives: newReceives }

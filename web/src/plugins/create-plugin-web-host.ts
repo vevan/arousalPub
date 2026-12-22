@@ -1,6 +1,7 @@
 import type { ComposerRef, useChatSession } from '@/composables/useChatSession'
 import type {
   OpenPluginFormState,
+  PluginChooseOptions,
   PluginConfirmOptions,
   PluginFormDialogDef,
   PluginNotifyOptions,
@@ -11,11 +12,13 @@ import type {
   PluginWebHost,
 } from '@/plugins/types'
 import {
+  showPluginChoose,
   showPluginConfirm,
   showPluginProgress,
   clearPluginProgress,
   getPluginProgressAbortSignal,
 } from '@/plugins/plugin-ui-state'
+import { registerAssistantContentSaveGuard } from '@/plugins/assistant-content-save-guards'
 import { sendPluginNotify } from '@/plugins/plugin-notify'
 import { registerComposerSlashCommand as registerComposerSlashCommandInRegistry } from '@/utils/composer-slash-registry'
 import { useAuthStore } from '@/stores/auth'
@@ -333,6 +336,7 @@ export function createPluginWebHost(session: ChatSession): {
   openForm: Ref<OpenPluginFormState | null>
   formSubmitting: Ref<boolean>
   slotButtonRevision: Ref<number>
+  dispose: () => void
 } {
   const { t, te } = useI18n()
   const pluginT = (key: string, params?: Record<string, unknown>) =>
@@ -342,6 +346,7 @@ export function createPluginWebHost(session: ChatSession): {
   const openForm = ref<OpenPluginFormState | null>(null)
   const formSubmitting = ref(false)
   const slotButtonRevision = ref(0)
+  const assistantContentSaveGuardDisposers: Array<() => void> = []
 
   const composer: ComposerRef = {
     get userInput() {
@@ -407,6 +412,17 @@ export function createPluginWebHost(session: ChatSession): {
       onTurnDataChanged: (handler) => session.onTurnDataChanged(handler),
       onGeneratingChanged: (handler) => session.onGeneratingChanged(handler),
       onBranchCreated: (handler) => onConversationBranchCreated(handler),
+      onBeforeAssistantContentSave: (handler) => {
+        const dispose = registerAssistantContentSaveGuard(async (ctx) =>
+          handler(ctx),
+        )
+        assistantContentSaveGuardDisposers.push(dispose)
+        return () => {
+          dispose()
+          const i = assistantContentSaveGuardDisposers.indexOf(dispose)
+          if (i >= 0) assistantContentSaveGuardDisposers.splice(i, 1)
+        }
+      },
     },
     refreshSlotButtons() {
       slotButtonRevision.value += 1
@@ -553,6 +569,9 @@ export function createPluginWebHost(session: ChatSession): {
       confirm(opts: PluginConfirmOptions) {
         return showPluginConfirm(opts)
       },
+      choose(opts: PluginChooseOptions) {
+        return showPluginChoose(opts)
+      },
       openFormDialog(pluginId, model, dialogId, opts) {
         formSubmitting.value = false
         openForm.value = openPluginFormState(pluginId, model, dialogId, opts)
@@ -598,6 +617,11 @@ export function createPluginWebHost(session: ChatSession): {
     openForm,
     formSubmitting,
     slotButtonRevision,
+    dispose: () => {
+      while (assistantContentSaveGuardDisposers.length) {
+        assistantContentSaveGuardDisposers.pop()?.()
+      }
+    },
   }
 }
 

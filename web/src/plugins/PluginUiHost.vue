@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import {
   abortPluginProgress,
+  pluginChooseOpen,
   pluginConfirmOpen,
   pluginProgressOpen,
+  resolvePluginChoose,
   resolvePluginConfirm,
 } from '@/plugins/plugin-ui-state'
 import { computed } from 'vue'
@@ -18,6 +20,15 @@ const confirmOpen = computed({
 })
 
 const confirmState = computed(() => pluginConfirmOpen.value)
+
+const chooseOpen = computed({
+  get: () => pluginChooseOpen.value != null,
+  set: (v: boolean) => {
+    if (!v) resolvePluginChoose(null)
+  },
+})
+
+const chooseState = computed(() => pluginChooseOpen.value)
 
 const progressState = computed(() => pluginProgressOpen.value)
 
@@ -65,6 +76,39 @@ const progressAbortLabel = computed(
           @click="resolvePluginConfirm(true)"
         >
           {{ confirmState.confirmLabel }}
+        </v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
+
+  <v-dialog
+    v-model="chooseOpen"
+    max-width="480"
+    @click:outside="resolvePluginChoose(null)"
+  >
+    <v-card v-if="chooseState">
+      <v-card-title class="text-h6">
+        {{ chooseState.title }}
+      </v-card-title>
+      <v-card-text class="text-pre-wrap">
+        {{ chooseState.body }}
+      </v-card-text>
+      <v-card-actions class="pa-3">
+        <v-spacer />
+        <v-btn
+          variant="text"
+          @click="resolvePluginChoose(null)"
+        >
+          {{ chooseState.cancelLabel }}
+        </v-btn>
+        <v-btn
+          v-for="btn in chooseState.buttons"
+          :key="btn.id"
+          :color="btn.color ?? 'primary'"
+          variant="flat"
+          @click="resolvePluginChoose(btn.id)"
+        >
+          {{ btn.label }}
         </v-btn>
       </v-card-actions>
     </v-card>

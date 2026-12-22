@@ -539,7 +539,11 @@ const showApiKey = ref(false)
 
 const modelDialog = ref(false)
 
-const canFetchModels = computed(() => Boolean(conn.baseUrl.trim()))
+const canFetchModels = computed(() => {
+  if (!conn.baseUrl.trim()) return false
+  if (conn.useApiKeyAuth && !conn.isApiKeyConfigured) return false
+  return true
+})
 
 function markDraftKeyDirty(d: KeyDraft) {
   d.keyDirty = true
@@ -738,12 +742,17 @@ function onPresetSelect(v: string | null) {
   if (!chatUseGlobal.value && conversationDraftDirty.value) return
   conn.switchPreset(presetId)
   if (chatUseGlobal.value) return
-  storedChatBinding.value = {
-    ...(storedChatBinding.value ?? {}),
+  // 只改草稿，不动 storedChatBinding（服务端基线）；否则放弃更改会落到错误预设
+  const prev = chatBinding.value ?? storedChatBinding.value
+  chatBinding.value = {
+    ...(prev ?? {}),
+    inheritGlobal: false,
     apiConfigId: presetId,
   }
-  hydrateConversationChatBinding()
-  void nextTick(() => conversationApiPanel.value?.syncFromProps())
+  void nextTick(() => {
+    // autoSave=false 时 watch 会在 draftDirty=false 下 syncFromProps；随后标脏
+    conversationApiPanel.value?.markDraftDirty()
+  })
 }
 
 function onConversationPresetSelected(presetId: string): void {
@@ -1099,7 +1108,30 @@ function closeImportDialog() {
       class="mb-3"
     />
 
-    <div class="d-flex align-center ga-2 mb-2">
+    <v-switch
+      v-model="conn.useApiKeyAuth"
+      :label="$t('conn.useApiKeyAuth')"
+      :hint="$t('conn.useApiKeyAuthHint')"
+      persistent-hint
+      density="compact"
+      color="primary"
+      hide-details="auto"
+      class="mb-3"
+    />
+    <v-alert
+      v-if="conn.useApiKeyAuth && !conn.isApiKeyConfigured"
+      type="warning"
+      variant="tonal"
+      density="compact"
+      class="mb-3"
+    >
+      {{ $t('api.errors.api_key_auth_required') }}
+    </v-alert>
+
+    <div
+      v-if="conn.useApiKeyAuth"
+      class="d-flex align-center ga-2 mb-2"
+    >
       <v-select
         v-model="apiKeySelectValue"
         :items="apiKeyAliasSelectItems"
@@ -1127,6 +1159,7 @@ function closeImportDialog() {
     </div>
 
     <v-text-field
+      v-if="conn.useApiKeyAuth"
       v-model="conn.apiKey"
       :label="$t('conn.apiKey')"
       type="text"
@@ -1156,7 +1189,7 @@ function closeImportDialog() {
     />
 
     <div
-      v-if="apiKeyEditable && (conn.apiKey.trim() || conn.isApiKeyConfigured)"
+      v-if="conn.useApiKeyAuth && apiKeyEditable && (conn.apiKey.trim() || conn.isApiKeyConfigured)"
       class="d-flex justify-end mb-3"
     >
       <v-btn

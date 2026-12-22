@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
-  isPresetApiKeyConfigured,
+  isEffectiveConversationChatReady,
   resolveEffectiveConversationChatDisplay,
 } from '@/utils/conversation-chat-effective'
 
@@ -123,21 +123,55 @@ describe('conversation-chat-effective', () => {
     assert.equal(effective?.stream, true)
   })
 
-  it('detects keyConfigured on the bound preset', () => {
+  it('requires a configured key when API key authentication is on', () => {
     const conn = {
+      activePresetId: 'preset-a',
       presets: [
-        { id: 'preset-a', keyConfigured: false, apiKeyId: null },
-        { id: 'preset-b', keyConfigured: true, apiKeyId: null },
+        {
+          id: 'preset-a',
+          alias: 'A',
+          baseUrl: 'https://api.openai.com/v1',
+          model: 'model-a',
+          stream: true,
+          showReasoningChain: false,
+          requestReasoningChain: false,
+          streamIncludeUsage: true,
+          contextLength: 1000,
+          maxTokens: 100,
+          temperature: 0.5,
+          topP: null,
+          topK: null,
+          dryMultiplier: null,
+          dryBase: null,
+          dryAllowedLength: null,
+          dryPenaltyLastN: null,
+          drySequenceBreakers: [],
+          frequencyPenalty: null,
+          presencePenalty: null,
+          customParamsJson: '',
+          keyConfigured: false,
+          apiKeyId: null,
+          useApiKeyAuth: true,
+        },
       ],
     }
-    const apiKeys = { findById: () => null }
+    const conversationApi = { bindingFor: () => null }
     assert.equal(
-      isPresetApiKeyConfigured(conn as never, apiKeys as never, 'preset-b'),
-      true,
-    )
-    assert.equal(
-      isPresetApiKeyConfigured(conn as never, apiKeys as never, 'preset-a'),
+      isEffectiveConversationChatReady(
+        conn as never,
+        conversationApi as never,
+        'c1234567',
+      ),
       false,
+    )
+    conn.presets[0]!.useApiKeyAuth = false
+    assert.equal(
+      isEffectiveConversationChatReady(
+        conn as never,
+        conversationApi as never,
+        'c1234567',
+      ),
+      true,
     )
   })
 })

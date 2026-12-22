@@ -41,7 +41,10 @@ import { loadCharFileLookupsForIds } from '../load-char-file-lookups.js'
 import { importStChatFromStream, previewStChatImport, streamPreviewStChat } from '../st-chat-import.js'
 import { persistTurnAfterModelReply } from '../chat-persist-after-chat.js'
 import { loadAndApplyRegexPersistToTurnPatch, resolveTurnPatchPersistRegex, resolveConversationTailOrdinal, toTurnPatchPersistPayload } from '../regex-persist-patch.js'
-import { buildSyncedTurnPluginsFromReceives } from '../turn-plugin-sync-from-assistant.js'
+import {
+  buildSyncedTurnPluginsFromReceives,
+  turnReceivesContentUnchanged,
+} from '../turn-plugin-sync-from-assistant.js'
 import { readRegexRulesDocument } from '../regex-rules-file.js'
 import { extractCompletionTokens, extractPromptTokens } from '../chat-usage.js'
 import { readChatAuditFile } from '../chat-audit-file.js'
@@ -1331,11 +1334,32 @@ export function registerChatRoutes(app: FastifyInstance): void {
           return reply.status(404).send({ error: ApiErrorCodes.turn_chunk_not_found })
         }
         const existingTurn = located.chunk.turns.find((t) => t.turnOrdinal === ord)
-        const syncedPlugins = await buildSyncedTurnPluginsFromReceives(
-          existingTurn?.plugins,
+        const segIdx =
+          typeof normalized.segmentIndex === 'number'
+            ? normalized.segmentIndex
+            : typeof existingTurn?.activeSegmentIndex === 'number'
+              ? existingTurn.activeSegmentIndex
+              : 0
+        const existingSegReceives =
+          existingTurn?.segments?.[segIdx]?.receives ?? []
+        const contentUnchanged = turnReceivesContentUnchanged(
+          existingSegReceives,
           normalized.receives,
-          id,
         )
+        const synced = contentUnchanged
+          ? {
+              plugins: Array.isArray(existingTurn?.plugins)
+                ? existingTurn.plugins
+                : [],
+              receives: normalized.receives,
+            }
+          : await buildSyncedTurnPluginsFromReceives(
+              existingTurn?.plugins,
+              normalized.receives,
+              id,
+            )
+        const syncedPlugins = synced.plugins
+        const syncedReceives = synced.receives
         const convIdx = await readConversationIndex(id)
         const defaultSpeaker = convIdx ? resolvedCharacterIds(convIdx)[0]?.trim() ?? '' : ''
         let ok: boolean
@@ -1345,22 +1369,22 @@ export function registerChatRoutes(app: FastifyInstance): void {
             ord,
             normalized.segmentIndex,
             normalized.userText,
-            normalized.receives,
+            syncedReceives,
             normalized.activeReceiveIndex,
             defaultSpeaker,
             undefined,
-            syncedPlugins.length > 0 ? syncedPlugins : undefined,
+            contentUnchanged ? undefined : syncedPlugins,
           )
         } else {
           ok = await updateTurnContentInTailChunk(
             id,
             ord,
             normalized.userText,
-            normalized.receives,
+            syncedReceives,
             normalized.activeReceiveIndex,
             undefined,
             undefined,
-            syncedPlugins,
+            contentUnchanged ? undefined : syncedPlugins,
           )
         }
         if (!ok) {
@@ -1370,7 +1394,10 @@ export function registerChatRoutes(app: FastifyInstance): void {
           }
           return reply.status(404).send({ error: ApiErrorCodes.turn_chunk_not_found })
         }
-        return toTurnPatchPersistPayload(normalized, syncedPlugins)
+        return toTurnPatchPersistPayload(
+          { ...normalized, receives: syncedReceives },
+          syncedPlugins,
+        )
       } catch (e) {
         if (isBranchRegistryBrokenError(e)) {
           return reply.status(409).send({ error: ApiErrorCodes.branch_registry_broken })
@@ -1418,9 +1445,40 @@ export function registerChatRoutes(app: FastifyInstance): void {
         const tailOrdinal = await resolveConversationTailOrdinal(id)
         const normalizedPatches = []
         for (const p of patches) {
-          normalizedPatches.push(
-            await resolveTurnPatchPersistRegex(id, p, doc.rules, tailOrdinal),
+          const normalized = await resolveTurnPatchPersistRegex(
+            id,
+            p,
+            doc.rules,
+            tailOrdinal,
           )
+          const located = await readChunkContainingOrdinal(id, normalized.turnOrdinal)
+          const turn = located?.chunk.turns.find(
+            (t) => t.turnOrdinal === normalized.turnOrdinal,
+          )
+          const segIdx =
+            typeof normalized.segmentIndex === 'number'
+              ? normalized.segmentIndex
+              : typeof turn?.activeSegmentIndex === 'number'
+                ? turn.activeSegmentIndex
+                : 0
+          const existingReceives = turn?.segments?.[segIdx]?.receives ?? []
+          if (
+            !turn ||
+            turnReceivesContentUnchanged(existingReceives, normalized.receives)
+          ) {
+            normalizedPatches.push(normalized)
+            continue
+          }
+          const synced = await buildSyncedTurnPluginsFromReceives(
+            turn.plugins,
+            normalized.receives,
+            id,
+          )
+          normalizedPatches.push({
+            ...normalized,
+            receives: synced.receives,
+            plugins: synced.plugins,
+          })
         }
         const result = await batchUpdateConversationTurns(id, normalizedPatches)
         return result
@@ -1675,10 +1733,18 @@ export function registerChatRoutes(app: FastifyInstance): void {
       try {
         const result = await reindexConversationMemory(id)
         if (!result.ok) {
-          return reply.status(502).send(result)
+          const status =
+            result.error === 'api_key_auth_required' ||
+            result.error === 'api_key_ref_invalid'
+              ? 400
+              : 502
+          return reply.status(status).send(result)
         }
         return result
       } catch (e) {
+        if (e instanceof ApiCredentialError) {
+          return reply.status(400).send({ ok: false, error: e.code })
+        }
         app.log.error(e)
         return reply.status(500).send({ ok: false, error: ApiErrorCodes.memory_rebuild_failed })
       }

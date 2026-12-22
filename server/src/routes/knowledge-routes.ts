@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { ApiCredentialError } from '../api-credential-resolve.js'
 import { ApiErrorCodes } from '../api-error-codes.js'
 import { removeKnowledgeBaseIdFromAllConversations } from '../chat-storage.js'
 import { startKnowledgeBaseReindexSse } from '../knowledge-reindex-sse.js'
@@ -294,6 +295,9 @@ export function registerKnowledgeRoutes(app: FastifyInstance): void {
         const { chunkCount } = await reindexKnowledgeBaseExclusive(id)
         return { ok: true as const, chunkCount }
       } catch (e) {
+        if (e instanceof ApiCredentialError) {
+          return reply.status(400).send({ error: e.code })
+        }
         const detail = e instanceof Error ? e.message : String(e)
         app.log.error(e)
         return reply.status(500).send({

@@ -38,7 +38,8 @@ let suppressChange = false
 function contentFromText(text: string): Content {
   const raw = text ?? ''
   const trimmed = raw.trim()
-  if (!trimmed) return { json: {} }
+  // 空串保持 text 模式空内容，避免界面显示 {} 而 model 仍是 ''
+  if (!trimmed) return { text: '' }
   try {
     return { json: JSON.parse(trimmed) as unknown }
   } catch {

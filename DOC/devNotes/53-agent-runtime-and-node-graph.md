@@ -689,6 +689,7 @@ flowchart LR
 | 2026-12-09 | 会话设置独立 Agent Tab；产品用语「编排图」→「流水线」；全局导航 Agent 置于显示与对话历史之间 |
 | 2026-12-09 | 审计加固合入：fork 禁 write + 臂不推主泡 / armId 不改 suppress；live-state 锁；patch Pointer 防原型污染；设置写队列与 graphInvalid；会话图编辑字段与复制原子性 |
 | 2026-12-10 | `dff8aad` 跟进：`raceWithToolTimeout` settle 硬上限 + core tool 传 AbortSignal；live-state 超时回滚/`rollback_failed`；PUT 图+mode 双写失败回滚；设置 store 失败保留 errorText 并对齐磁盘 |
+| 2026-12-22 | 会话流水线编辑按节点 `kind` 收窄：正文指令、复合节点模板引用、插件节点 type/pluginId；`vue-tsc` 不再把 `title` 绑到无该字段的节点 |
 | 2026-11-24 | §16.9：定案 — 会话覆盖全局、非多预设单文档、模式开关实时切换 |
 
 ---
@@ -825,7 +826,7 @@ flowchart LR
 | 入口 | 职责 |
 |------|------|
 | **全局设置页 Tab「Agent」** | 用户级默认：模式总闸 + 流水线画布（导出/导入）；导航在「显示」之后、「对话历史」之前 |
-| **会话设置 → Agent Tab** | **可覆盖全局**：本会话模式开关 + 流水线整图覆盖（复制/编辑/恢复）；未覆盖继承全局 |
+| **会话设置 → Agent Tab** | **可覆盖全局**：本会话模式开关 + 流水线整图覆盖（复制/编辑/恢复）；未覆盖继承全局。编辑器可改正文指令、工具/分支/扇出/汇合/插件节点字段，以及复合节点标题与复制快照中的模板引用；子图内容在全局设置下钻 |
 | 现状 | 绑定 Tab 已迁出 Agent；全局与会话各一处开关 + 各一份图真相源（会话 `agentGraph` ∪ 全局 `agent-graph.json`），**禁止**第三真相源 |
 
 **已定案规则**
@@ -1163,7 +1164,7 @@ start ──▶ prose ──▶ end
 
 | 优先级 | 项 | 说明 |
 |--------|-----|------|
-| **P0 ✅** | **会话图覆盖** | `index.agentGraph` 整图覆盖 ∪ 全局；出站 `loadEffectiveAgentGraph`；会话设置复制/编辑/恢复 |
+| **P0 ✅** | **会话图覆盖** | `index.agentGraph` 整图覆盖 ∪ 全局；出站 `loadEffectiveAgentGraph`；会话设置复制/编辑/恢复。会话编辑器按节点种类改字段；模板库保持复制快照，子图下钻仍在全局设置 |
 | **P1 下一刀** | **loop 控制节点** | 调色板「循环」；执行语义另定（次数 / 条件退出） |
 | **P1** | **G4 收束** | 图游标为出站唯一路径；线性 `createAgentPipelineRuntime` 仅无 branch/node/fork/composite 图或删除；可选 `POST …/agent-graphs/:id/run` 试跑 |
 | **P2 ✅** | fork 臂内嵌套 | 臂为子图（branch / 嵌套 fork·join）；对外唯一出口为共享 join；写路径仍须在 join→prose 后再 branch |

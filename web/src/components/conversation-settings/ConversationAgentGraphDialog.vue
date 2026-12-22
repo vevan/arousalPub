@@ -122,9 +122,30 @@ function onUpdateGraph(payload: {
   localError.value = ''
 }
 
+function templateIdOf(tpl: unknown): string {
+  if (!tpl || typeof tpl !== 'object') return ''
+  const id = (tpl as { id?: unknown }).id
+  return typeof id === 'string' ? id.trim() : ''
+}
+
+const templateItems = computed(() => {
+  const items: { title: string; value: string }[] = []
+  for (const tpl of localTemplates.value ?? []) {
+    const id = templateIdOf(tpl)
+    if (!id) continue
+    const title =
+      tpl && typeof tpl === 'object' ? (tpl as { title?: unknown }).title : undefined
+    items.push({
+      title: typeof title === 'string' && title.trim() ? title.trim() : id,
+      value: id,
+    })
+  }
+  return items
+})
+
 function openEdit(index: number) {
   const s = localSteps.value[index]
-  if (!s || s.kind === 'start' || s.kind === 'end' || s.kind === 'prose') return
+  if (!s || s.kind === 'start' || s.kind === 'end') return
   editIndex.value = index
   editDraft.value = cloneStep(s)
   editUnlimited.value = s.kind === 'tool' && s.maxCalls === 'unlimited'
@@ -153,6 +174,19 @@ function saveEdit() {
       editError.value = t('settings.agent.errBranchCode')
       return
     }
+  }
+  if (draft.kind === 'composite') {
+    const tid = draft.templateId.trim()
+    const known = (localTemplates.value ?? []).some(
+      (tpl) => templateIdOf(tpl) === tid,
+    )
+    if (!tid || !known) {
+      editError.value = t('settings.agent.errUnknownTemplate', {
+        name: tid || '?',
+      })
+      return
+    }
+    draft.templateId = tid
   }
   const next = [...localSteps.value]
   next[editIndex.value] = draft
@@ -193,6 +227,7 @@ const editDialogTitle = computed(() => {
   if (k === 'join') return t('settings.agent.editJoin')
   if (k === 'node') return t('settings.agent.editPluginNode')
   if (k === 'composite') return t('settings.agent.editComposite')
+  if (k === 'prose') return t('settings.agent.editProse')
   return t('settings.agent.editTool')
 })
 
@@ -471,12 +506,47 @@ function onSave() {
               "
             />
           </template>
-          <template v-else>
+          <template v-else-if="editDraft.kind === 'join'">
             <v-text-field
               v-model="editDraft.title"
               density="compact"
               :label="$t('settings.agent.fieldTitle')"
               hide-details
+            />
+          </template>
+          <template v-else-if="editDraft.kind === 'composite'">
+            <v-text-field
+              v-model="editDraft.title"
+              density="compact"
+              :label="$t('settings.agent.fieldTitle')"
+              class="mb-2"
+            />
+            <v-select
+              v-model="editDraft.templateId"
+              density="compact"
+              :items="templateItems"
+              :label="$t('settings.agent.fieldTemplateId')"
+              hide-details
+            />
+          </template>
+          <template v-else-if="editDraft.kind === 'node'">
+            <p class="text-body-2 mb-2">
+              {{ editDraft.type }}
+              <span class="text-medium-emphasis">({{ editDraft.pluginId }})</span>
+            </p>
+            <v-text-field
+              v-model="editDraft.title"
+              density="compact"
+              :label="$t('settings.agent.fieldTitle')"
+              hide-details
+            />
+          </template>
+          <template v-else-if="editDraft.kind === 'prose'">
+            <v-textarea
+              v-model="editDraft.instruction"
+              density="compact"
+              rows="3"
+              :label="$t('settings.agent.fieldInstruction')"
             />
           </template>
         </v-card-text>

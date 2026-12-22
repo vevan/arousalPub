@@ -1838,6 +1838,7 @@
       "conversation_api_preset_inherit_invalid": "apiPreset.chat.inheritGlobal must be a boolean",
       "conversation_api_preset_model_invalid": "apiPreset.chat.model must be a string",
       "conversation_api_preset_stream_boolean": "apiPreset.chat.stream must be a boolean",
+      "conversation_api_preset_stream_include_usage_boolean": "apiPreset.chat.streamIncludeUsage must be a boolean",
       "conversation_api_preset_dry_breakers_array": "apiPreset.chat.dryBreakers must be a string array",
       "conversation_api_preset_reasoning_boolean": "apiPreset.chat.reasoning must be a boolean",
       "conversation_api_preset_custom_params_string": "apiPreset.chat.customParams must be a string",

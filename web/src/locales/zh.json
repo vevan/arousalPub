@@ -1838,6 +1838,7 @@
       "conversation_api_preset_inherit_invalid": "apiPreset.chat.inheritGlobal 须为布尔值",
       "conversation_api_preset_model_invalid": "apiPreset.chat.model 须为字符串",
       "conversation_api_preset_stream_boolean": "apiPreset.chat.stream 须为布尔",
+      "conversation_api_preset_stream_include_usage_boolean": "apiPreset.chat.streamIncludeUsage 须为布尔",
       "conversation_api_preset_dry_breakers_array": "apiPreset.chat.dryBreakers 须为字符串数组",
       "conversation_api_preset_reasoning_boolean": "apiPreset.chat.reasoning 须为布尔",
       "conversation_api_preset_custom_params_string": "apiPreset.chat.customParams 须为字符串",

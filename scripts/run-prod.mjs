@@ -17,12 +17,15 @@ const {
   isBuildStaleForGit,
   readBuildMeta,
 } = await import('./build-meta.mjs')
-const { loadDevConfig } = await import('./dev-config.mjs')
+const { loadDevConfig, resolveListenHost, probeHostForListen, publicUrlForListen } =
+  await import('./dev-config.mjs')
 const { ensurePluginDist } = await import('./plugin-dist.mjs')
 const { runBuildCountdownPrompt } = await import('./prompt-build-countdown.mjs')
 const { printTerminalLink } = await import('./terminal-link.mjs')
 
 const { serverPort, repoRoot, startCountdownSeconds } = loadDevConfig()
+const listenHost = resolveListenHost()
+const probeHost = probeHostForListen(listenHost)
 
 const webIndex = path.join(repoRoot, 'web', 'dist', 'index.html')
 const serverEntry = path.join(repoRoot, 'server', 'dist', 'index.js')
@@ -80,7 +83,7 @@ if (!existsSync(webIndex)) {
 /** 宿主未重建时也须保证插件 dist（已不入库；缺则本地编） */
 await ensurePluginDist()
 
-function probePort(port, host = '127.0.0.1') {
+function probePort(port, host = probeHost) {
   return new Promise((resolve) => {
     const socket = createConnection({ port, host })
     let settled = false
@@ -96,7 +99,7 @@ function probePort(port, host = '127.0.0.1') {
   })
 }
 
-async function assertPortFree(port, host = '127.0.0.1') {
+async function assertPortFree(port, host = probeHost) {
   if (await probePort(port, host)) {
     throw new Error(
       `Port ${port} is already in use. Stop the existing process before starting again.`,
@@ -104,7 +107,7 @@ async function assertPortFree(port, host = '127.0.0.1') {
   }
 }
 
-async function waitForPort(port, { host = '127.0.0.1', timeoutMs = 90_000 } = {}) {
+async function waitForPort(port, { host = probeHost, timeoutMs = 90_000 } = {}) {
   const start = Date.now()
   while (Date.now() - start <= timeoutMs) {
     if (await probePort(port, host)) return
@@ -164,7 +167,7 @@ if (child.exitCode != null || child.signalCode != null) {
   process.exit(child.exitCode ?? 1)
 }
 
-const url = `http://localhost:${serverPort}/`
+const url = publicUrlForListen(listenHost, serverPort)
 console.log(
   '[start] Open in browser (keep this window running; port in config.yaml serverPort)',
 )

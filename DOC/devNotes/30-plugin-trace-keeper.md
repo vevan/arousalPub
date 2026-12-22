@@ -62,7 +62,7 @@ prepareTraceKeeperSeparateContextBlocks
 
 侧栏 live 且最后一轮无 snapshot 时显示按钮。
 
-**LLM JSON 解析**（插件内，非宿主）：全局设置 **`repairLlmJson`**（默认开，文案「尝试自动修复 JSON」）。开启时 `parseLlmTraceKeeperJson` 在 `JSON.parse` 失败后再用 [`jsonrepair`](https://www.npmjs.com/package/jsonrepair) **一次**（受 `MAX_STATE_BYTES` 约束）；**截断未闭合**的输入不 repair。Together / Separate 均走同一套解析：整段 JSON 或 `rewriteAssistantTraceBlocks`；成功时把块改写成 canonical JSON，使 **正文与 `turn.plugins[]` 快照同源**。多个非空块时，**任一**块仍无效则不写快照（不得用兄弟有效块顶替）。用户改正文：非严格；无效时弹窗「取消 / 修复（仅 repair 开且可修）/ 保存」；选保存则正文保持无效并清除快照。侧栏 `patch-state` / sample **始终严格**。`jsonrepair` 为仓库根 **devDependencies**（打进插件 dist）。
+**LLM JSON 解析**（插件内，非宿主）：全局设置 **`repairLlmJson`**（默认开，文案「尝试自动修复 JSON」）。开启时 `parseLlmTraceKeeperJson` 在 `JSON.parse` 失败后再用 [`jsonrepair`](https://www.npmjs.com/package/jsonrepair) **一次**（受 `MAX_STATE_BYTES` 约束）；**截断未闭合**的输入不 repair。repair 成功后还须保持原字面量：缺值、`NaN`/`undefined`、前导零数字、或 repair 改了类型/发明了字段值，一律视为失败，Together 默认开启时也不会把这类坏 state 写成可用快照。Together / Separate 均走同一套解析：整段 JSON 或 `rewriteAssistantTraceBlocks`；成功时把块改写成 canonical JSON，使 **正文与 `turn.plugins[]` 快照同源**。多个非空块时，**任一**块仍无效则不写快照（不得用兄弟有效块顶替）。用户改正文：非严格；无效时弹窗「取消 / 修复（仅 repair 开且可修）/ 保存」；选保存则正文保持无效并清除快照。侧栏 `patch-state` / sample **始终严格**。`jsonrepair` 为仓库根 **devDependencies**（打进插件 dist）。
 
 
 ---

@@ -65,7 +65,7 @@ The first run installs dependencies automatically. After a `git pull` (or simila
 
 ### 2. Open the app
 
-When startup succeeds, the terminal shows a clickable URL, typically:
+After the server is listening, the terminal prints the clickable URL once, typically:
 
 ```text
 http://localhost:6633/

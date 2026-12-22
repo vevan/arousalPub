@@ -75,7 +75,7 @@ First install: either no key or Space is fine. Right after `git pull`, startup m
 
 ### 5. Open the app
 
-When start succeeds, the terminal shows a URL, typically:
+After the server is listening, the terminal prints the URL once, typically:
 
 ```text
 http://localhost:6633/

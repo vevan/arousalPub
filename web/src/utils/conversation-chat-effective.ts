@@ -47,10 +47,10 @@ export function isPresetApiKeyConfigured(
   return false
 }
 
-/** 会话出站就绪：有效模型非空，且绑定预设已配置 Key。 */
+/** 会话出站就绪：有效模型非空且绑定预设有 Base URL（API Key 可选，便于 Local LLM）。 */
 export function isEffectiveConversationChatReady(
   conn: ConnectionStore,
-  apiKeys: ApiKeysStore,
+  _apiKeys: ApiKeysStore,
   conversationApi: ConversationApiStore,
   conversationId: string,
 ): boolean {
@@ -60,5 +60,7 @@ export function isEffectiveConversationChatReady(
     conversationId,
   )
   if (!effective?.model.trim()) return false
-  return isPresetApiKeyConfigured(conn, apiKeys, effective.apiPresetId)
+  const preset =
+    conn.presets.find((p) => p.id === effective.apiPresetId) ?? null
+  return Boolean(preset?.baseUrl?.trim())
 }

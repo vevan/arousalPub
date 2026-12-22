@@ -244,6 +244,20 @@ async function saveAllSettings(): Promise<boolean> {
   }
 }
 
+function discardConversationDraft(): void {
+  conversationDraftDirty.value = false
+  hydrateConversationChatBinding()
+  chatUseGlobal.value =
+    storedChatBinding.value == null ||
+    storedChatBinding.value.inheritGlobal === true
+  parameterScope.value = chatUseGlobal.value ? 'global' : 'conversation'
+  const selectedPresetId = chatUseGlobal.value
+    ? conn.activePresetId
+    : storedChatBinding.value?.apiConfigId
+  if (selectedPresetId) conn.switchPreset(selectedPresetId)
+  void nextTick(() => conversationApiPanel.value?.syncFromProps())
+}
+
 defineExpose({
   isConversationDraftDirty: conversationDraftDirty,
   saveConversationDraft,
@@ -251,6 +265,7 @@ defineExpose({
   saveActiveParameters,
   saveAllSettings,
   loadConversationApiSettings,
+  discardConversationDraft,
 })
 
 const stopConversationIndexSync = onConversationIndexPatched((conversationId, index) => {
@@ -524,9 +539,7 @@ const showApiKey = ref(false)
 
 const modelDialog = ref(false)
 
-const canFetchModels = computed(
-  () => Boolean(conn.baseUrl.trim() && conn.isApiKeyConfigured),
-)
+const canFetchModels = computed(() => Boolean(conn.baseUrl.trim()))
 
 function markDraftKeyDirty(d: KeyDraft) {
   d.keyDirty = true

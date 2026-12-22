@@ -608,7 +608,7 @@ watch(
         :show-group-roster="showGroupRoster"
         :branch-busy="branchBusy"
         :active-branch-display-label="activeBranchDisplayLabel"
-        :api-key-configured="conn.isApiKeyConfigured"
+        :api-key-configured="session.conversationApiReady"
         :header-chat-label="headerChatLabel"
         :bound-prompt-label="boundPromptLabel"
         :bound-lorebooks="boundLorebooks"

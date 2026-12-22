@@ -60,9 +60,10 @@ export async function fetchUpstreamModelsList(opts: {
   const requestUrl = `${base}/models`
   const started = Date.now()
   const { fetchWithTimeout } = await import('./fetch-with-timeout.js')
+  const { upstreamAuthHeaders } = await import('./api-credential-resolve.js')
   const upstream = await fetchWithTimeout(requestUrl, {
     method: 'GET',
-    headers: { Authorization: `Bearer ${opts.apiKey}` },
+    headers: { ...upstreamAuthHeaders(opts.apiKey) },
   })
   const latencyMs = Date.now() - started
   const text = await upstream.text()

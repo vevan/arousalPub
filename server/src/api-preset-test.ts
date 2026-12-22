@@ -85,10 +85,6 @@ export async function testApiPresetConnectivity(
     throw e
   }
 
-  if (!creds.apiKey.trim()) {
-    return { ok: false, phase: 'models', error: 'missing_api_key' }
-  }
-
   const baseUrl = normalizeChatBaseUrl(input.baseUrl ?? creds.baseUrl)
   const modelOverride =
     typeof input.model === 'string' ? input.model.trim() : ''

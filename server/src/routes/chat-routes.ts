@@ -41,7 +41,12 @@ import { validateKnowledgeBaseIds } from '../knowledge-base-file.js'
 import { isValidConversationId } from '../conversation-id.js'
 import { parseContextRecallTestBody, runContextRecallTest } from '../context-recall-test.js'
 import { readPromptsDocument } from '../prompts-file.js'
-import { ApiCredentialError, credentialInputFromBody, resolveChatCredentials } from '../api-credential-resolve.js'
+import {
+  ApiCredentialError,
+  credentialInputFromBody,
+  resolveChatCredentials,
+  upstreamAuthHeaders,
+} from '../api-credential-resolve.js'
 import { buildConversationOutboundMessages } from '../chat-assemble.js'
 import { resolveTurnPluginEntriesFromBody } from '../plugin-host.js'
 import { dispatchConversationLifecycle } from '../plugin-lifecycle.js'
@@ -2590,7 +2595,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
-                Authorization: `Bearer ${apiKey}`,
+                ...upstreamAuthHeaders(apiKey),
               },
               body: JSON.stringify(payload),
               ...(idleAbort ? { signal: idleAbort.signal } : {}),
@@ -2797,7 +2802,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
+          ...upstreamAuthHeaders(apiKey),
         },
         body: JSON.stringify(payload),
       },

@@ -9,6 +9,7 @@ import {
 } from '../fetch-with-timeout.js'
 import { formatArousalPersistSseLine, formatArousalStreamErrorSseLine } from '../sse-assistant.js'
 import { ApiErrorCodes } from '../api-error-codes.js'
+import { upstreamAuthHeaders } from '../api-credential-resolve.js'
 import { runAgentLoop } from './agent-loop.js'
 import { accumulateAssistantTurnFromSse } from './accumulate-assistant-from-sse.js'
 import type { AssistantSseDelta } from './accumulate-assistant-from-sse.js'
@@ -165,7 +166,7 @@ export function createChatAgentUpstreamComplete(opts: {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${opts.apiKey}`,
+            ...upstreamAuthHeaders(opts.apiKey),
           },
           body: JSON.stringify(payload),
           ...(fetchSignal ? { signal: fetchSignal } : {}),

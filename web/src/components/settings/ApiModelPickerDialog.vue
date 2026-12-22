@@ -46,13 +46,9 @@ const usePanelFormCredentials = computed(
 
 const canFetchModels = computed(() => {
   if (usePanelFormCredentials.value) {
-    const base = conn.baseUrl.trim() || resolvedPreset.value?.baseUrl?.trim()
-    if (!base) return false
-    return conn.isApiKeyConfigured
+    return Boolean(conn.baseUrl.trim() || resolvedPreset.value?.baseUrl?.trim())
   }
-  const p = resolvedPreset.value
-  if (!p?.baseUrl?.trim()) return false
-  return Boolean(p.keyConfigured || p.apiKey?.trim())
+  return Boolean(resolvedPreset.value?.baseUrl?.trim())
 })
 
 const filteredModels = computed(() => {

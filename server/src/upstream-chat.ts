@@ -85,11 +85,12 @@ export async function fetchUpstreamChatCompletion(opts: {
   }
 
   const { fetchWithTimeout } = await import('./fetch-with-timeout.js')
+  const { upstreamAuthHeaders } = await import('./api-credential-resolve.js')
   const upstream = await fetchWithTimeout(requestUrl, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${opts.apiKey}`,
+      ...upstreamAuthHeaders(opts.apiKey),
     },
     body: JSON.stringify(payload),
   })

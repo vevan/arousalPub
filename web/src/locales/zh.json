@@ -1660,6 +1660,7 @@
   "conn": {
     "needBaseAndKey": "请先填写 Base URL；开启 API Key 认证时还须配置有效 Key",
     "savedNotify": "已保存到服务端文件 {path}",
+    "settingsSaved": "连接设置已保存",
     "saveFailedJson": "保存失败：自定义参数须为合法 JSON 对象",
     "storageHint": "密钥与参数由本机后端读写文件 {path}（勿提交仓库）；可保存多条预设。",
     "preset": "API 预设",

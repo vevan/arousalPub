@@ -235,8 +235,13 @@ async function onConnUnsavedSave(): Promise<void> {
 }
 
 async function onConnectionFooterSave(): Promise<void> {
-  const ok = await connectionSettingsRef.value?.saveAllSettings()
-  if (ok) closeConnectionDrawer()
+  if (connDrawerSaving.value) return
+  connDrawerSaving.value = true
+  try {
+    await connectionSettingsRef.value?.saveAllSettings()
+  } finally {
+    connDrawerSaving.value = false
+  }
 }
 
 function onConnUnsavedKeepEditing(): void {
@@ -649,11 +654,21 @@ onUnmounted(() => {
       />
       <v-divider class="connection-settings-dialog__divider" />
       <v-card-actions class="connection-settings-dialog__footer px-5 py-3">
-        <v-btn variant="text" @click="onConnectionDrawerUpdate(false)">
+        <v-btn
+          variant="text"
+          :disabled="connDrawerSaving"
+          @click="onConnectionDrawerUpdate(false)"
+        >
           {{ $t('conn.close') }}
         </v-btn>
         <v-spacer />
-        <v-btn color="primary" variant="flat" @click="onConnectionFooterSave">
+        <v-btn
+          color="primary"
+          variant="flat"
+          :loading="connDrawerSaving"
+          :disabled="connDrawerSaving"
+          @click="onConnectionFooterSave"
+        >
           {{ $t('conn.unsavedCloseSave') }}
         </v-btn>
       </v-card-actions>

@@ -1660,6 +1660,7 @@
   "conn": {
     "needBaseAndKey": "Enter Base URL first; if API key authentication is on, a valid key is also required",
     "savedNotify": "Saved to server file {path}",
+    "settingsSaved": "Connection settings saved",
     "saveFailedJson": "Save failed: custom parameters must be a valid JSON object",
     "storageHint": "API keys and parameters are read/written by the local backend to {path} (do not commit); you can save multiple presets.",
     "preset": "API preset",

@@ -7,6 +7,7 @@
 - [x] **API Key 认证开关 `useApiKeyAuth`**（2026-12-22）— 缺省开；开启且无有效 Key 则拦截保存与出站（`api_key_auth_required`）。关闭后隐藏 Key 输入、保留已存 Key、出站不带 Authorization。就绪：Base URL + 模型；认证开启时还须 Key。已有空 Key 的本地预设升级后默认开认证，需关掉开关。见 `[DOC/devNotes/25](25-security-deployment.md)` §15、`[DOC/devNotes/03](03-实现细节.md)` §4。
 - [x] **API 配置窗口未保存关闭时「放弃更改」**（2026-12-22）— 关闭/离开前若有未保存改动，可放弃更改并恢复 baseline（含会话草稿预设切回）。
 - [x] **API 修改配置名后未及时更新**（2026-12-22）— 改 alias 即时写回 presets 并刷新下拉标题。
+- [x] **连接面板保存后留在窗口；独立模式预设下拉可连续切换**（2026-12-22）— 页脚保存成功不关面板；两处预设选择器同步，切换时保留未保存对话参数草稿；仅保存对话参数时提示对话参数已保存。温度步进 `0.01`。见 `[DOC/devNotes/52](52-connection-panel-scope.md)`、`[DOC/devNotes/03](03-实现细节.md)` §1.2.1。
 - [ ] **各处提示收进「？」图标** — 字段说明类 hint 统一收入问号 tip，减少 persistent-hint 占位。
 - [x] **图标字体本地化**（2026-12-22）— MDI 经 `@mdi/font` 随 Vite 打进 `dist/assets`（woff2），无 CDN；正文字体仍用 Google Fonts，离线回退系统栈（`style.css` `--font-ui` 等）。
 - [x] **加高迹录修改窗口高度**（2026-12-22）— FormDialog 通用 `maxWidth`/`height`；迹录编辑弹窗高度 `80vh`（宽度用宿主默认 max-width clamp），textarea/`json` 定高内滚动。

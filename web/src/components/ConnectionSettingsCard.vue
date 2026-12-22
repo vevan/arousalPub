@@ -233,7 +233,13 @@ async function saveAllSettings(): Promise<boolean> {
     if (convDirty) {
       await saveConversationDraft(false)
     }
-    notifyConn(t('conn.savedNotify', { path: settingsPath.value }), 'success')
+    if (connDirty && convDirty) {
+      notifyConn(t('conn.settingsSaved'), 'success')
+    } else if (convDirty) {
+      notifyConn(t('conn.conversationParametersSaved'), 'success')
+    } else {
+      notifyConn(t('conn.savedNotify', { path: settingsPath.value }), 'success')
+    }
     return true
   } catch (e) {
     notifyConn(
@@ -735,28 +741,59 @@ async function save(scope: 'basic' | 'global' = 'global', notify = true) {
   }
 }
 
-function onPresetSelect(v: string | null) {
-  const presetId = v?.trim()
-  if (!presetId) return
-  // 对话参数草稿未保存：勿 switchPreset（model-value 绑 editingPresetId，UI 保持原项）
-  if (!chatUseGlobal.value && conversationDraftDirty.value) return
-  conn.switchPreset(presetId)
-  if (chatUseGlobal.value) return
+function currentConversationDraftBinding():
+  | import('@/utils/conversation-api-settings').ConversationChatBinding
+  | null {
+  const draft = conversationApiPanel.value?.getDraftBinding()
+  if (draft && typeof draft === 'object') return draft
+  return chatBinding.value ?? storedChatBinding.value
+}
+
+function applyIndependentConversationPreset(presetId: string): void {
   // 只改草稿，不动 storedChatBinding（服务端基线）；否则放弃更改会落到错误预设
-  const prev = chatBinding.value ?? storedChatBinding.value
+  const prev = currentConversationDraftBinding()
   chatBinding.value = {
     ...(prev ?? {}),
     inheritGlobal: false,
     apiConfigId: presetId,
   }
+  conversationDraftDirty.value = true
+  conversationApiPanel.value?.markDraftDirty()
   void nextTick(() => {
-    // autoSave=false 时 watch 会在 draftDirty=false 下 syncFromProps；随后标脏
+    // syncFromProps 会清掉面板 dirty；灌入新绑定后再标脏，避免两处选择器失步
+    conversationApiPanel.value?.syncFromProps()
     conversationApiPanel.value?.markDraftDirty()
   })
 }
 
+function onPresetSelect(v: string | null) {
+  const presetId = v?.trim()
+  if (!presetId) return
+  const currentChatId = currentConversationDraftBinding()?.apiConfigId?.trim()
+  if (
+    presetId === conn.editingPresetId &&
+    (chatUseGlobal.value || currentChatId === presetId)
+  ) {
+    return
+  }
+  // 先标脏：switchPreset 会改 presets，未标脏时 hydrate 会把对话绑定打回磁盘值
+  if (!chatUseGlobal.value) conversationDraftDirty.value = true
+  conn.switchPreset(presetId)
+  if (chatUseGlobal.value) return
+  applyIndependentConversationPreset(presetId)
+}
+
 function onConversationPresetSelected(presetId: string): void {
-  if (presetId) conn.switchPreset(presetId)
+  if (!presetId) return
+  if (!chatUseGlobal.value) conversationDraftDirty.value = true
+  conn.switchPreset(presetId)
+  if (chatUseGlobal.value) return
+  const prev = currentConversationDraftBinding()
+  chatBinding.value = {
+    ...(prev ?? {}),
+    inheritGlobal: false,
+    apiConfigId: presetId,
+  }
 }
 
 async function onConversationUseGlobalChanged(
@@ -1327,7 +1364,7 @@ function closeImportDialog() {
       class="mb-3"
       min="0"
       max="2"
-      step="0.1"
+      step="0.01"
     />
 
     <v-text-field

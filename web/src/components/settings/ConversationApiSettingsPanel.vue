@@ -603,7 +603,7 @@ defineExpose({
         <v-text-field
           v-model="chatTemperature"
           type="number"
-          step="0.1"
+          step="0.01"
           min="0"
           max="2"
           :label="$t('conn.temperature')"

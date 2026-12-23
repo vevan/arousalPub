@@ -115,6 +115,7 @@ export function ordinalRangeForTurn(turnOrdinal: number): { start: number; end: 
 
 - `allTurns = readAllTurns(conversationId)` 替代 `sortedTurnsFromChunk(readTailChunk(...))`。
 - `selectRecentTurns` / `buildMemoryRecallQuery` 行为不变，仅数据源变全链。
+- 这里的对话分片是 chunk JSON，不是 Lance fragment。封存后的 `turn_memory` optimize 计划见 `DOC/devNotes/03` §14.5.2。
 
 ### 4.6 索引一致性（`rebuildHeadTailFromLinks`）
 

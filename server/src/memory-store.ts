@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { rm } from 'node:fs/promises'
-import type { OptimizeStats, Table } from '@lancedb/lancedb'
+import type { OptimizeOptions, OptimizeStats, Table } from '@lancedb/lancedb'
 import { closeLanceDb, openLanceDb } from './lance-connection-pool.js'
 import {
   listLanceTableNames,
@@ -216,6 +216,25 @@ export function runConversationMemoryTask<T>(
 
 export interface OptimizeTurnMemoryOptions {
   aggressiveCleanup?: boolean
+  /** Lance compaction target rows per fragment; omit to keep the library default. */
+  targetRowsPerFragment?: number
+}
+
+export function buildTurnMemoryOptimizeOptions(
+  options?: OptimizeTurnMemoryOptions,
+): Partial<OptimizeOptions> | undefined {
+  const target = options?.targetRowsPerFragment
+  const compactionOptions =
+    typeof target === 'number' && Number.isSafeInteger(target) && target > 0
+      ? { targetRowsPerFragment: target }
+      : undefined
+  const cleanupOlderThan =
+    options?.aggressiveCleanup === true ? new Date() : undefined
+  if (!compactionOptions && !cleanupOlderThan) return undefined
+  return {
+    ...(cleanupOlderThan ? { cleanupOlderThan } : {}),
+    ...(compactionOptions ? { compactionOptions } : {}),
+  }
 }
 
 export async function optimizeTurnMemoryTable(
@@ -234,10 +253,7 @@ async function optimizeTurnMemoryTableUnsafe(
   options?: OptimizeTurnMemoryOptions,
 ): Promise<OptimizeStats | null> {
   const uri = memoryDbUri(conversationId)
-  const optimizeOptions =
-    options?.aggressiveCleanup === true
-      ? { cleanupOlderThan: new Date() }
-      : undefined
+  const optimizeOptions = buildTurnMemoryOptimizeOptions(options)
 
   try {
     return await withMemoryHybridFtsContext(settings, async () => {

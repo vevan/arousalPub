@@ -25,7 +25,7 @@ export const LORE_FTS_COLUMN = 'text'
 export const HYBRID_FTS_PROFILE_STAMP = '.hybrid-fts-profile.json'
 
 /** Lance FTS 戳记版本；变更索引选项（如 withPosition）时递增以触发重建 */
-const HYBRID_FTS_INDEX_STAMP_REVISION = 'pos1'
+const HYBRID_FTS_INDEX_STAMP_REVISION = 'pos2'
 
 function formatHybridFtsIndexStamp(settings: HybridFtsSettings): string {
   return `${formatHybridFtsSpec(settings)}@${HYBRID_FTS_INDEX_STAMP_REVISION}`
@@ -40,11 +40,10 @@ export function ftsIndexOptionsForProfile(
   profile: HybridFtsProfile,
   dictVariant?: HybridFtsDictVariant | null,
 ) {
-  const withPosition = true
   switch (profile) {
     case 'en':
       return {
-        withPosition,
+        withPosition: true,
         baseTokenizer: 'simple' as const,
         language: 'English' as const,
         lowercase: true,
@@ -54,7 +53,7 @@ export function ftsIndexOptionsForProfile(
       }
     case 'zh-jieba':
       return {
-        withPosition,
+        withPosition: true,
         baseTokenizer: 'jieba/default' as const,
         stem: false,
         removeStopWords: false,
@@ -64,7 +63,7 @@ export function ftsIndexOptionsForProfile(
     case 'lindera': {
       const kind = normalizeHybridFtsDictVariant(dictVariant, 'lindera')
       return {
-        withPosition,
+        withPosition: true,
         baseTokenizer: `lindera/${kind}` as const,
         stem: false,
         removeStopWords: false,
@@ -74,7 +73,7 @@ export function ftsIndexOptionsForProfile(
     }
     case 'icu':
       return {
-        withPosition,
+        withPosition: true,
         baseTokenizer: 'icu' as const,
         stem: false,
         removeStopWords: false,
@@ -84,7 +83,8 @@ export function ftsIndexOptionsForProfile(
     case 'zh-ngram':
     default:
       return {
-        withPosition,
+        // Lance 0.42.1 rejects ngram + withPosition; ngram positions are unused by MatchQuery.
+        withPosition: false,
         baseTokenizer: 'ngram' as const,
         ngramMinLength: 2,
         ngramMaxLength: 3,

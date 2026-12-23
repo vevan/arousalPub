@@ -24,6 +24,7 @@ import {
   type TurnMemoryRow,
 } from './memory-store.js'
 import {
+  readGlobalChunkSettings,
   readGlobalHybridFtsSettings,
   readGlobalMemorySettings,
 } from './user-preferences-file.js'
@@ -44,6 +45,7 @@ import {
 import {
   enumerateAllChunkChains,
   readChunkFileAt,
+  resolveChunkTurnsPerFile,
 } from './chunk-chain.js'
 import { mainPathChunkLocation, normalizeBranchPath } from './chunk-path.js'
 import { embedTextsInBatches, isEmbeddingBatchOk } from './embedding-batch.js'
@@ -157,20 +159,38 @@ export async function planConversationMemoryReindex(
   }
 }
 
+async function resolveConversationChunkTurnsPerFile(
+  conversationId: string,
+  chunkFileName?: string,
+  branchPath = '',
+): Promise<number> {
+  if (chunkFileName) {
+    const chunk = await readChunkFileAt(
+      conversationId,
+      branchPath,
+      chunkFileName,
+    )
+    if (chunk) return resolveChunkTurnsPerFile(chunk, chunkFileName)
+  }
+  return (await readGlobalChunkSettings()).turnsPerFile
+}
+
 async function optimizeConversationMemoryTable(
   conversationId: string,
   settings: HybridFtsSettings,
+  targetRowsPerFragment: number,
 ): Promise<void> {
   await optimizeTurnMemoryTable(conversationId, settings, {
     aggressiveCleanup: true,
+    targetRowsPerFragment,
   }).then(() => undefined)
 }
 
 /** chunk 封存（滚动/拆分）：best-effort 合并 Lance 碎片 */
 export async function sealChunkMemorySegment(
   conversationId: string,
-  _chunkFileName: string,
-  _branchPath = '',
+  chunkFileName: string,
+  branchPath = '',
 ): Promise<void> {
   const idx = await readConversationIndex(conversationId)
   const global = await readGlobalHybridFtsSettings()
@@ -179,7 +199,16 @@ export async function sealChunkMemorySegment(
     parseHybridFtsSettingsStrict(idx?.memoryHybridFts),
   )
   if (!hybridFtsSpecsMatch(idx?.memoryHybridFtsProfile, effective)) return
-  await optimizeConversationMemoryTable(conversationId, effective).catch((e) => {
+  const targetRowsPerFragment = await resolveConversationChunkTurnsPerFile(
+    conversationId,
+    chunkFileName,
+    branchPath,
+  )
+  await optimizeConversationMemoryTable(
+    conversationId,
+    effective,
+    targetRowsPerFragment,
+  ).catch((e) => {
     // eslint-disable-next-line no-console
     console.warn('[memory-index] seal optimize failed:', e)
   })
@@ -530,7 +559,14 @@ export async function reindexConversationMemory(
   tick('writing_turns', 0, builtRows.length)
   await replaceTurnMemoryIndex(conversationId, builtRows, effectiveHybridFts)
   tick('writing_turns', builtRows.length, builtRows.length)
-  await optimizeConversationMemoryTable(conversationId, effectiveHybridFts).catch((e) => {
+  const rebuildTargetRows = await resolveConversationChunkTurnsPerFile(
+    conversationId,
+  )
+  await optimizeConversationMemoryTable(
+    conversationId,
+    effectiveHybridFts,
+    rebuildTargetRows,
+  ).catch((e) => {
     // Optimize is a compaction hint after full replacement; do not fail rebuild
     // if Lance cannot optimize a specific table on this platform/data shape.
     // eslint-disable-next-line no-console

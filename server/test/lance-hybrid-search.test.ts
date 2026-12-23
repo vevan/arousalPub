@@ -41,25 +41,34 @@ describe('toLanceFtsConfig', () => {
 
   it('matches ftsIndexOptionsForProfile for zh-ngram', () => {
     assert.deepEqual(toLanceFtsConfig('zh-ngram'), ftsIndexOptionsForProfile('zh-ngram'))
+    assert.equal(toLanceFtsConfig('zh-ngram').withPosition, false)
   })
 })
 
 describe('ftsIndexOptionsForProfile', () => {
+  it('keeps withPosition for the English tokenizer', () => {
+    const opts = ftsIndexOptionsForProfile('en')
+    assert.equal(opts.baseTokenizer, 'simple')
+    assert.equal(opts.withPosition, true)
+  })
+
   it('uses ngram tokenizer for zh-ngram', () => {
     const opts = ftsIndexOptionsForProfile('zh-ngram')
     assert.equal(opts.baseTokenizer, 'ngram')
-    assert.equal(opts.withPosition, true)
+    assert.equal(opts.withPosition, false)
     assert.equal(opts.stem, false)
   })
 
   it('uses jieba/default for zh-jieba', () => {
     const opts = ftsIndexOptionsForProfile('zh-jieba')
     assert.equal(opts.baseTokenizer, 'jieba/default')
+    assert.equal(opts.withPosition, true)
   })
 
   it('uses lindera/ipadic by default for lindera', () => {
     const opts = ftsIndexOptionsForProfile('lindera')
     assert.equal(opts.baseTokenizer, 'lindera/ipadic')
+    assert.equal(opts.withPosition, true)
   })
 
   it('uses ICU without dictionary-dependent options', () => {

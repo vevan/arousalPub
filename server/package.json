@@ -15,7 +15,7 @@
     "@fastify/multipart": "^10.1.6",
     "@fastify/static": "^10.1.12",
     "@huggingface/transformers": "3.8.1",
-    "@lancedb/lancedb": "^0.38.0",
+    "@lancedb/lancedb": "^0.42.1",
     "archiver": "^8.0.0",
     "crc-32": "^1.2.2",
     "fastify": "^5.12.7",

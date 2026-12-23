@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { rm } from 'node:fs/promises'
+import { access, rename, rm } from 'node:fs/promises'
 import type { OptimizeOptions, OptimizeStats, Table } from '@lancedb/lancedb'
 import { closeLanceDb, openLanceDb } from './lance-connection-pool.js'
 import {
@@ -40,17 +40,38 @@ const TABLE_NAME = 'turn_memory'
 const primaryKeyReady = new Set<string>()
 const conversationMemoryChains = new Map<string, Promise<unknown>>()
 
-function memoryDbUri(conversationId: string): string {
+function memoryConversationsDir(): string {
   return path.join(
     getUserDataDir(getCurrentUserId()),
     'memory',
     'conversations',
-    conversationId,
   )
 }
 
-async function ensureMemoryLanceIndexes(
-  conversationId: string,
+function memoryDbUri(conversationId: string): string {
+  return path.join(memoryConversationsDir(), conversationId)
+}
+
+/** 重建旁路目录：本地嵌入式 Lance 不支持 renameTable，成功后再整目录替换。 */
+function rebuildMemoryDbUri(conversationId: string): string {
+  return `${memoryDbUri(conversationId)}.rebuild`
+}
+
+function retiredMemoryDbUri(conversationId: string): string {
+  return `${memoryDbUri(conversationId)}.__retired`
+}
+
+async function pathExists(target: string): Promise<boolean> {
+  try {
+    await access(target)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function ensureMemoryLanceIndexesAt(
+  uri: string,
   table: Table,
   settings: HybridFtsSettings,
 ): Promise<void> {
@@ -60,11 +81,19 @@ async function ensureMemoryLanceIndexes(
       table,
       MEMORY_FTS_COLUMN,
       settings,
-      memoryDbUri(conversationId),
+      uri,
       userId,
     )
     await ensureScalarIndexes(table, MEMORY_SCALAR_INDEX_SPECS)
   })
+}
+
+async function ensureMemoryLanceIndexes(
+  conversationId: string,
+  table: Table,
+  settings: HybridFtsSettings,
+): Promise<void> {
+  await ensureMemoryLanceIndexesAt(memoryDbUri(conversationId), table, settings)
 }
 
 async function withMemoryHybridFtsContext<T>(
@@ -89,29 +118,43 @@ export async function ensureMemoryScalarIndexesForSearch(
   })
 }
 
-function primaryKeyCacheKey(conversationId: string): string {
-  return `${conversationId}\0${TABLE_NAME}`
+function primaryKeyCacheKey(uri: string): string {
+  return `${path.resolve(uri)}\0${TABLE_NAME}`
 }
 
-async function connectDb(conversationId: string) {
-  return openLanceDb(memoryDbUri(conversationId))
+async function connectUri(uri: string) {
+  return openLanceDb(uri)
 }
 
-async function openMemoryTable(
+async function recoverInterruptedMemorySwap(
   conversationId: string,
-): Promise<Table | null> {
-  const uri = memoryDbUri(conversationId)
-  const db = await connectDb(conversationId)
+): Promise<void> {
+  const live = memoryDbUri(conversationId)
+  const retired = retiredMemoryDbUri(conversationId)
+  if (await pathExists(live)) return
+  if (!(await pathExists(retired))) return
+  await rename(retired, live)
+}
+
+async function openTableAt(uri: string): Promise<Table | null> {
+  const db = await connectUri(uri)
   const names = await listLanceTableNames(db, uri)
   if (!names.includes(TABLE_NAME)) return null
   return openLanceTableWithManifestMigration(db, TABLE_NAME, uri)
 }
 
-async function ensureTurnIdPrimaryKey(
-  table: Table,
+async function openMemoryTable(
   conversationId: string,
+): Promise<Table | null> {
+  await recoverInterruptedMemorySwap(conversationId)
+  return openTableAt(memoryDbUri(conversationId))
+}
+
+async function ensureTurnIdPrimaryKeyAt(
+  table: Table,
+  uri: string,
 ): Promise<void> {
-  const key = primaryKeyCacheKey(conversationId)
+  const key = primaryKeyCacheKey(uri)
   if (primaryKeyReady.has(key)) return
   try {
     await table.setUnenforcedPrimaryKey('turnId')
@@ -127,12 +170,12 @@ async function dropTableByName(
   tableName: string,
 ): Promise<void> {
   const uri = memoryDbUri(conversationId)
-  const db = await connectDb(conversationId)
+  const db = await connectUri(uri)
   const names = await listLanceTableNames(db, uri)
   if (!names.includes(tableName)) return
   await db.dropTable(tableName)
   if (tableName === TABLE_NAME) {
-    primaryKeyReady.delete(primaryKeyCacheKey(conversationId))
+    primaryKeyReady.delete(primaryKeyCacheKey(uri))
   }
 }
 
@@ -175,22 +218,29 @@ async function ensureMergeReadyTable(
     settings,
   )
   if (!withCorpus) return null
-  await ensureTurnIdPrimaryKey(withCorpus, conversationId)
+  await ensureTurnIdPrimaryKeyAt(withCorpus, memoryDbUri(conversationId))
   return withCorpus
+}
+
+async function createTurnMemoryTableAt(
+  uri: string,
+  rows: TurnMemoryRow[],
+): Promise<Table> {
+  if (rows.length === 0) {
+    throw new Error('createTurnMemoryTable requires at least one row')
+  }
+  const db = await connectUri(uri)
+  const arrowTable = rowsToTurnMemoryArrowTable(rows)
+  const table = await db.createTable(TABLE_NAME, arrowTable)
+  await ensureTurnIdPrimaryKeyAt(table, uri)
+  return table
 }
 
 async function createTurnMemoryTable(
   conversationId: string,
   rows: TurnMemoryRow[],
 ): Promise<Table> {
-  if (rows.length === 0) {
-    throw new Error('createTurnMemoryTable requires at least one row')
-  }
-  const db = await connectDb(conversationId)
-  const arrowTable = rowsToTurnMemoryArrowTable(rows)
-  const table = await db.createTable(TABLE_NAME, arrowTable)
-  await ensureTurnIdPrimaryKey(table, conversationId)
-  return table
+  return createTurnMemoryTableAt(memoryDbUri(conversationId), rows)
 }
 
 function toSqlString(s: string): string {
@@ -419,13 +469,114 @@ export async function deleteConversationMemoryIndex(
   )
 }
 
+async function discardTurnMemoryRebuildUnsafe(
+  conversationId: string,
+): Promise<void> {
+  const rebuildUri = rebuildMemoryDbUri(conversationId)
+  primaryKeyReady.delete(primaryKeyCacheKey(rebuildUri))
+  closeLanceDb(rebuildUri)
+  await rm(rebuildUri, { recursive: true, force: true })
+  await recoverInterruptedMemorySwap(conversationId)
+}
+
 async function deleteConversationMemoryIndexUnsafe(
   conversationId: string,
 ): Promise<void> {
+  await discardTurnMemoryRebuildUnsafe(conversationId)
   const uri = memoryDbUri(conversationId)
-  primaryKeyReady.delete(primaryKeyCacheKey(conversationId))
+  const retired = retiredMemoryDbUri(conversationId)
+  primaryKeyReady.delete(primaryKeyCacheKey(uri))
   closeLanceDb(uri)
   await rm(uri, { recursive: true, force: true })
+  await rm(retired, { recursive: true, force: true })
+}
+
+async function writeTurnMemoryRebuildWindowUnsafe(
+  conversationId: string,
+  rows: TurnMemoryRow[],
+  settings: HybridFtsSettings,
+): Promise<void> {
+  const valid = rows.filter((r) => r.vector.length > 0)
+  if (!valid.length) return
+
+  const uri = rebuildMemoryDbUri(conversationId)
+  let existing = await openTableAt(uri)
+  if (!existing) {
+    const table = await createTurnMemoryTableAt(uri, valid)
+    await ensureMemoryLanceIndexesAt(uri, table, settings)
+    return
+  }
+  await ensureTurnIdPrimaryKeyAt(existing, uri)
+  await withMemoryHybridFtsContext(settings, async () => {
+    await existing!
+      .mergeInsert('turnId')
+      .whenMatchedUpdateAll()
+      .whenNotMatchedInsertAll()
+      .execute(rowsToTurnMemoryArrowTable(valid))
+  })
+  await ensureScalarIndexes(existing, MEMORY_SCALAR_INDEX_SPECS)
+}
+
+async function commitTurnMemoryRebuildUnsafe(
+  conversationId: string,
+): Promise<void> {
+  const live = memoryDbUri(conversationId)
+  const rebuild = rebuildMemoryDbUri(conversationId)
+  const retired = retiredMemoryDbUri(conversationId)
+
+  closeLanceDb(live)
+  closeLanceDb(rebuild)
+  closeLanceDb(retired)
+  primaryKeyReady.delete(primaryKeyCacheKey(live))
+  primaryKeyReady.delete(primaryKeyCacheKey(rebuild))
+
+  await recoverInterruptedMemorySwap(conversationId)
+
+  if (!(await pathExists(rebuild))) {
+    throw new Error('turn memory rebuild table is missing')
+  }
+  await rm(retired, { recursive: true, force: true })
+  if (await pathExists(live)) {
+    await rename(live, retired)
+  }
+  try {
+    await rename(rebuild, live)
+  } catch (e) {
+    if ((await pathExists(retired)) && !(await pathExists(live))) {
+      await rename(retired, live)
+    }
+    throw e
+  }
+  await rm(retired, { recursive: true, force: true })
+}
+
+/** 丢掉未完成的重建旁路表；旧索引保持可用。 */
+export async function discardTurnMemoryRebuild(
+  conversationId: string,
+): Promise<void> {
+  await runConversationMemoryTask(conversationId, () =>
+    discardTurnMemoryRebuildUnsafe(conversationId),
+  )
+}
+
+/** 把一窗有效行写入旁路新表：首窗 createTable + 建索引，后续 mergeInsert。 */
+export async function writeTurnMemoryRebuildWindow(
+  conversationId: string,
+  rows: TurnMemoryRow[],
+  settings: HybridFtsSettings,
+): Promise<void> {
+  await runConversationMemoryTask(conversationId, () =>
+    writeTurnMemoryRebuildWindowUnsafe(conversationId, rows, settings),
+  )
+}
+
+/** 全部窗口成功后，用旁路新表替换旧表。 */
+export async function commitTurnMemoryRebuild(
+  conversationId: string,
+): Promise<void> {
+  await runConversationMemoryTask(conversationId, () =>
+    commitTurnMemoryRebuildUnsafe(conversationId),
+  )
 }
 
 export interface MemorySearchHit {

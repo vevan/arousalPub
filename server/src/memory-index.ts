@@ -16,11 +16,13 @@ import {
   reindexLorebooksByIds,
 } from './lorebook-vector-index.js'
 import {
+  commitTurnMemoryRebuild,
   deleteConversationMemoryIndex,
   deleteTurnMemoryVector,
+  discardTurnMemoryRebuild,
   optimizeTurnMemoryTable,
-  replaceTurnMemoryIndex,
   upsertTurnMemoryRowsBatch,
+  writeTurnMemoryRebuildWindow,
   type TurnMemoryRow,
 } from './memory-store.js'
 import {
@@ -85,6 +87,19 @@ export interface MemoryReindexProgress {
     | 'finalizing'
   stageDone?: number
   stageTotal?: number
+}
+
+/** 按窗口切分重建有效行；尾窗按实际行数。 */
+export function sliceMemoryReindexWindows<T>(
+  items: readonly T[],
+  windowSize: number,
+): T[][] {
+  const size = Math.max(1, Math.floor(windowSize) || 1)
+  const out: T[][] = []
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size) as T[])
+  }
+  return out
 }
 
 /** 可生成 embedding 语料的 turn（重建计划 / 执行共用） */
@@ -214,7 +229,7 @@ export async function sealChunkMemorySegment(
   })
 }
 
-/** 清除 Lance 表（删会话等；全量重建改用 embed 成功后的 replaceTurnMemoryIndex） */
+/** 清除 Lance 表（删会话等；全量重建改走旁路新表，成功后再替换） */
 export async function wipeConversationMemoryIndex(
   conversationId: string,
 ): Promise<void> {
@@ -515,50 +530,85 @@ export async function reindexConversationMemory(
   }
 
   let indexed = 0
-
+  let wroteRebuildTable = false
+  let committed = false
+  const windowSize = await resolveConversationChunkTurnsPerFile(conversationId)
+  const windows = sliceMemoryReindexWindows(pending, windowSize)
   let reportedTurnEmbeddings = 0
-  const embedBatch = await embedTextsInBatches(
-    creds,
-    pending.map((p) => ({ key: p.key, text: p.corpus })),
-    {
-      onProgress: (progress) => {
-        const delta = progress.completedItems - reportedTurnEmbeddings
-        reportedTurnEmbeddings = progress.completedItems
-        done += delta
-        tick(
-          'embedding_turns',
-          progress.completedItems,
-          progress.totalItems,
+
+  try {
+    await discardTurnMemoryRebuild(conversationId)
+
+    for (const window of windows) {
+      let windowCompleted = 0
+      const embedBatch = await embedTextsInBatches(
+        creds,
+        window.map((p) => ({ key: p.key, text: p.corpus })),
+        {
+          onProgress: (progress) => {
+            const delta = progress.completedItems - windowCompleted
+            windowCompleted = progress.completedItems
+            done += delta
+            reportedTurnEmbeddings += delta
+            tick('embedding_turns', reportedTurnEmbeddings, pending.length)
+          },
+        },
+      )
+      if (!isEmbeddingBatchOk(embedBatch)) {
+        return {
+          ok: false,
+          error: embedBatch.error,
+          detail: embedBatch.detail,
+        }
+      }
+
+      const windowRows: TurnMemoryRow[] = []
+      for (const item of window) {
+        const vector = embedBatch.vectors.get(item.key)
+        if (!vector?.length) continue
+        windowRows.push({ ...item.row, corpus: item.corpus, vector })
+      }
+      embedBatch.vectors.clear()
+
+      if (!(await embeddingProviderStillActive(conversationId, creds))) {
+        return { ok: false, error: 'Embedding Provider 已变更，请重新开始重建' }
+      }
+      if (!(await hybridFtsSettingsStillActive(conversationId, effectiveHybridFts))) {
+        return { ok: false, error: 'Hybrid FTS 设置已变更，请重新开始重建' }
+      }
+
+      if (windowRows.length > 0) {
+        tick('writing_turns', indexed, pending.length)
+        await writeTurnMemoryRebuildWindow(
+          conversationId,
+          windowRows,
+          effectiveHybridFts,
         )
-      },
-    },
-  )
-  if (!isEmbeddingBatchOk(embedBatch)) {
-    return {
-      ok: false,
-      error: embedBatch.error,
-      detail: embedBatch.detail,
+        wroteRebuildTable = true
+        indexed += windowRows.length
+        tick('writing_turns', indexed, pending.length)
+      }
+    }
+
+    if (!(await embeddingProviderStillActive(conversationId, creds))) {
+      return { ok: false, error: 'Embedding Provider 已变更，请重新开始重建' }
+    }
+    if (!(await hybridFtsSettingsStillActive(conversationId, effectiveHybridFts))) {
+      return { ok: false, error: 'Hybrid FTS 设置已变更，请重新开始重建' }
+    }
+
+    if (wroteRebuildTable) {
+      await commitTurnMemoryRebuild(conversationId)
+    } else {
+      await deleteConversationMemoryIndex(conversationId)
+    }
+    committed = true
+  } finally {
+    if (!committed) {
+      await discardTurnMemoryRebuild(conversationId).catch(() => undefined)
     }
   }
 
-  const builtRows: TurnMemoryRow[] = []
-  for (const item of pending) {
-    const vector = embedBatch.vectors.get(item.key)
-    if (!vector?.length) continue
-    builtRows.push({ ...item.row, corpus: item.corpus, vector })
-    indexed += 1
-  }
-
-  if (!(await embeddingProviderStillActive(conversationId, creds))) {
-    return { ok: false, error: 'Embedding Provider 已变更，请重新开始重建' }
-  }
-  if (!(await hybridFtsSettingsStillActive(conversationId, effectiveHybridFts))) {
-    return { ok: false, error: 'Hybrid FTS 设置已变更，请重新开始重建' }
-  }
-
-  tick('writing_turns', 0, builtRows.length)
-  await replaceTurnMemoryIndex(conversationId, builtRows, effectiveHybridFts)
-  tick('writing_turns', builtRows.length, builtRows.length)
   const rebuildTargetRows = await resolveConversationChunkTurnsPerFile(
     conversationId,
   )

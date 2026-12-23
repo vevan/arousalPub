@@ -21,6 +21,8 @@
 - [ ] **检查更新（按需 `v*` tag，不自动更新）** — 本地 build 注入 `commitSha` + 若 HEAD 命中 tag 则 `versionTag`；后端拉取远程最新 `v*` tag（不扫 main 全部提交；无 GitHub Release）；与本地对比给出可更新/已最新/无标记；检查间隔可设 **1 / 3 / 7 天**（实例级缓存节流；手动「立即检查」可强制刷新）；UI 仅提示 + 链到该 tag，**不**自动 pull/升级。远端默认本仓 `main` 上的 `v*` tag，`config` 可覆盖 repo。
 - [ ] **ST 聊天记录群聊多 bot 导入** — 当前 ST JSONL 导入全部 segment 绑定 `characterIds[0]`；需按 ST `name` 与会话 `characterIds`/`displayNames` 映射各 bot 为 speaker（单 bot 行为不变）。见 `[DOC/devNotes/37](37-st-import-settings-tab.md)`
 - [ ] 角色卡扩展规划：json格式以xml结构插入提示词，宿主提供接口，插件可改申请字段。
+- [ ] **召回不存在的 turnId 索引时数据对齐** — 当召回一个不存在的 turnId 的索引时，进行数据对齐。
+- [x] **远期记忆重建分批写入**（2026-12-23）— 按全局 `turnsPerFile` 分窗，窗口切在主路径加全部分支的有效行上；窗内仍按远程 32 / 内置 16 请求 embedding。内存只保留当前窗向量。第一窗成功后在旧表旁建新表并建索引，后续窗 `mergeInsert` 追加（不用 `add`）。全部窗口成功后再用新表替换旧表；中途失败丢掉未完成新表，旧索引继续可用。无有效行不建新表；成功的空重建仍删旧表。最后仍 `optimize`，`targetRowsPerFragment` 用全局 `turnsPerFile`。见 `[DOC/devNotes/53](53-memory-rebuild-batch-write.md)`
 
 ## P2
 

@@ -311,7 +311,7 @@ getBuiltinEmbeddingStatus(): Promise<BuiltinStatus>
 
 ### 6.3 重建原子性
 
-- memory 继续用 `replaceTurnMemoryIndex()` 的整表替换语义。
+- memory 全量重建按全局 `turnsPerFile` 分窗写入旁路新表；全部窗口成功后再替换旧表。失败时丢掉未完成新表，旧索引继续可用。见 `DOC/devNotes/53`。
 - knowledge 保持按知识库生成完整结果后再更新元数据。
 - lorebook 补齐“向量写入完成后最后提交 manifest”；失败时旧 manifest 不改。
 - 重建结果中的 model / dimensions / profile 必须来自本次 Provider 的实际结果，不能重读可能已变化的全局设置。

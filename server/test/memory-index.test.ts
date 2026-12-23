@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { TurnRecord } from '../src/chat-storage.js'
 import { testTurn } from './fixtures/turn-record.js'
-import { filterEmbeddableTurns } from '../src/memory-index.js'
+import {
+  filterEmbeddableTurns,
+  sliceMemoryReindexWindows,
+} from '../src/memory-index.js'
 
 function turn(partial: Partial<TurnRecord> & Pick<TurnRecord, 'turnId'>): TurnRecord {
   const receives =
@@ -33,5 +36,19 @@ describe('filterEmbeddableTurns', () => {
       receives: [],
     })
     assert.equal(filterEmbeddableTurns([empty]).length, 0)
+  })
+})
+
+describe('sliceMemoryReindexWindows', () => {
+  it('cuts windows on the given size and keeps a short tail', () => {
+    assert.deepEqual(sliceMemoryReindexWindows(['a', 'b', 'c', 'd', 'e'], 2), [
+      ['a', 'b'],
+      ['c', 'd'],
+      ['e'],
+    ])
+  })
+
+  it('returns no windows for an empty list', () => {
+    assert.deepEqual(sliceMemoryReindexWindows([], 100), [])
   })
 })

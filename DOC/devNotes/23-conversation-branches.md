@@ -256,16 +256,16 @@ branchPath IN ('', 'branch1', 'branch1/nested') AND turnOrdinal < 42
 enumerateAllChunkChains(conversationId)
   → 对每个 { branchPath, chunkFileName }
       readChunkFileAt → filterEmbeddableTurns
-  → embedTextsInBatches（全部语料；onProgress → SSE 分阶段进度，见 DOC/devNotes/03 §14.5.1）
-  → 若 embed 失败：返回错误，**旧 turn_memory 表保留**
-  → 若 embed 成功：replaceTurnMemoryIndex（delete + 批量 create/mergeInsert）
+  → 按全局 turnsPerFile 分窗；每窗 embedTextsInBatches（窗内远程 32 / 内置 16；onProgress → SSE 分阶段进度，见 DOC/devNotes/03 §14.5.1）
+  → 若某窗 embed 或写入失败：丢掉旁路新表，**旧 turn_memory 表保留**
+  → 若全部窗口成功：用旁路新表替换旧表
   → optimizeConversationMemoryTable（best-effort；失败不阻断重建）
   → reindexLorebooksByIds（绑定资料库）
 ```
 
 与主路径重建共用 SSE `memory/rebuild?stream=1`；无需按分支单独 API。
 
-**失败窗口**：重建在 embedding API 失败时**不再**先 `wipe` 再 embed，避免索引暂空。成功路径由 `replaceTurnMemoryIndex` 一次性替换表内容。
+**失败窗口**：重建在 embedding 或写入失败时丢掉未完成的旁路新表，旧索引继续可用。全部窗口成功后才用新表替换旧表。见 `DOC/devNotes/53-memory-rebuild-batch-write.md`。
 
 ### 5.2 向量召回范围（默认）
 

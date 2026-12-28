@@ -29,11 +29,8 @@ import { buildAllowedBranchPathsForActive } from './chunk-path.js'
 import { readConversationIndex } from './chat-storage.js'
 import { isApiCredentialError } from './api-credential-resolve.js'
 import { resolveEmbeddingApiCredentials } from './embedding-credential-resolve.js'
-import { embeddingIndexMatchesProvider } from './embedding-profile.js'
-import {
-  hybridFtsSpecsMatch,
-  type HybridFtsSettings,
-} from './hybrid-fts-settings.js'
+import { conversationMemoryIndexAllowsRecall } from './memory-index-ready.js'
+import type { HybridFtsSettings } from './hybrid-fts-settings.js'
 
 export interface MemoryPipelineInput {
   conversationId: string
@@ -199,15 +196,11 @@ export async function runMemoryPipeline(
     memoryProfileCurrent = Boolean(
       provider &&
         index &&
-        embeddingIndexMatchesProvider(
-          {
-            embeddingProfile: index.memoryEmbeddingProfile,
-            embeddingModel: index.memoryEmbeddingModel,
-            embeddingDimensions: index.memoryEmbeddingDimensions,
-          },
+        conversationMemoryIndexAllowsRecall(
+          index,
           provider,
-        ) &&
-        hybridFtsSpecsMatch(index.memoryHybridFtsProfile, input.memoryHybridFts),
+          input.memoryHybridFts,
+        ),
     )
   }
   if (

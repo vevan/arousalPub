@@ -52,6 +52,7 @@ import {
 import { mainPathChunkLocation, normalizeBranchPath } from './chunk-path.js'
 import { embedTextsInBatches, isEmbeddingBatchOk } from './embedding-batch.js'
 import { storedEmbeddingProfile } from './embedding-profile.js'
+import { conversationMemoryHybridFtsAllowsUse } from './memory-index-ready.js'
 
 export interface MemoryReindexPlan {
   turns: number
@@ -390,7 +391,7 @@ async function indexTurnMemory(
     globalHybridFts,
     parseHybridFtsSettingsStrict(idx?.memoryHybridFts),
   )
-  if (!hybridFtsSpecsMatch(idx?.memoryHybridFtsProfile, effectiveHybridFts)) {
+  if (!conversationMemoryHybridFtsAllowsUse(idx, effectiveHybridFts)) {
     return
   }
   const corpusOptions = await resolveMemoryCorpusOptions(effective)

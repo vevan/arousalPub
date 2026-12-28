@@ -101,4 +101,27 @@ describe('isConversationMemoryIndexReadyForRecall', () => {
       false,
     )
   })
+
+  it('returns true when a new conversation has no embedding or FTS stamps', () => {
+    assert.equal(
+      isConversationMemoryIndexReadyForRecall({}, provider, effective),
+      true,
+    )
+  })
+
+  it('returns false when an indexed conversation is missing the FTS stamp under non-default settings', () => {
+    assert.equal(
+      isConversationMemoryIndexReadyForRecall(
+        {
+          memoryEmbeddingProfile: provider.embeddingProfile,
+          memoryEmbeddingModel: provider.embeddingModel,
+          memoryEmbeddingDimensions: provider.embeddingDimensions,
+        },
+        provider,
+        effective,
+      ),
+      false,
+    )
+  })
 })
+

@@ -6,7 +6,11 @@ import HybridFtsAssetSettings from '@/components/settings/HybridFtsAssetSettings
 import { usePreferencesStore } from '@/stores/preferences'
 import { useLorebooksStore, type LorebookEntry } from '@/stores/lorebooks'
 import { coreNotify } from '@/utils/core-notify'
-import { resolveEntryTriggerMode } from '@/utils/lorebook-entry'
+import {
+  lorebookHasVectorEntries,
+  lorebookIsHybridFtsStale,
+  normalizeClientBuiltHybridFtsSpec,
+} from '@/utils/lorebook-hybrid-fts-status'
 import {
   formatHybridFtsSpec,
   resolveEffectiveHybridFtsSettings,
@@ -15,7 +19,7 @@ import {
 import { parseLorebookImport } from '@/utils/lorebooks-package'
 import { useNarrowLayout } from '@/composables/use-narrow-layout'
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const props = withDefaults(
@@ -41,6 +45,7 @@ const {
   groupCounts,
   loading,
   saving,
+  lastSavedAt,
   lastError,
   multiSelectMode,
 } = storeToRefs(store)
@@ -55,6 +60,7 @@ const lorebookSwitchOpen = ref(false)
 const hybridFtsDialogOpen = ref(false)
 const hybridFtsSaving = ref(false)
 const hybridFtsRebuilding = ref(false)
+const hybridFtsStatusRefreshing = ref(false)
 const globalHybridFts = computed<HybridFtsSettings>(() => ({
   profile: hybridFtsProfile.value,
   dictVariant: hybridFtsDictVariant.value,
@@ -69,27 +75,6 @@ function lorebookEffectiveHybridFts(lb: {
   )
 }
 
-/** 无向量条目时不存在索引，重建也只会删空，故不算过期 */
-function lorebookHasVectorEntries(lb: { entries?: LorebookEntry[] }): boolean {
-  return (lb.entries ?? []).some(
-    (e) =>
-      e.enabled &&
-      resolveEntryTriggerMode(e) === 'vector' &&
-      (e.title.trim().length > 0 || e.content.trim().length > 0),
-  )
-}
-
-/** 按 built 戳记与当前生效配置实时比对；勿依赖加载时的 hybridFtsStale 快照 */
-function lorebookIsHybridFtsStale(lb: {
-  entries?: LorebookEntry[]
-  hybridFts?: HybridFtsSettings | null
-  builtHybridFtsSpec?: string | null
-}): boolean {
-  if (!lorebookHasVectorEntries(lb)) return false
-  const built = lb.builtHybridFtsSpec?.trim() || ''
-  return !built || built !== formatHybridFtsSpec(lorebookEffectiveHybridFts(lb))
-}
-
 function lorebookShowsHybridFtsStale(lb: {
   id?: string
   entries?: LorebookEntry[]
@@ -101,11 +86,13 @@ function lorebookShowsHybridFtsStale(lb: {
     lb.id === activeLorebookId.value &&
     (hybridFtsSaving.value ||
       hybridFtsRebuilding.value ||
+      hybridFtsStatusRefreshing.value ||
+      saving.value ||
       store.hybridFtsMutating)
   ) {
     return false
   }
-  return lorebookIsHybridFtsStale(lb)
+  return lorebookIsHybridFtsStale(lb, globalHybridFts.value)
 }
 
 const hybridFtsStale = computed(
@@ -129,15 +116,56 @@ async function refreshActiveLorebookHybridFts(): Promise<void> {
   const res = await fetch(`/api/lorebooks/${encodeURIComponent(id)}`)
   if (!res.ok) return
   const lorebook = (await res.json()) as {
+    entries?: LorebookEntry[]
     hybridFts?: HybridFtsSettings | null
     builtHybridFtsSpec?: string | null
     hybridFtsStale?: boolean
   }
   store.applyLorebookHybridFtsStatus(id, {
     hybridFts: lorebook.hybridFts ?? null,
-    builtHybridFtsSpec: lorebook.builtHybridFtsSpec ?? null,
+    builtHybridFtsSpec: normalizeClientBuiltHybridFtsSpec(
+      lorebook.builtHybridFtsSpec ?? null,
+      lorebookHasVectorEntries(lorebook),
+    ),
     hybridFtsStale: lorebook.hybridFtsStale ?? false,
   })
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms)
+  })
+}
+
+let hybridFtsStatusRefreshSeq = 0
+
+/** 保存后等服务端异步重建写出戳记，再回写当前页状态。 */
+async function refreshActiveLorebookHybridFtsAfterSave(): Promise<void> {
+  const seq = ++hybridFtsStatusRefreshSeq
+  const id = activeLorebookId.value
+  if (!id) return
+  hybridFtsStatusRefreshing.value = true
+  try {
+    const deadline = Date.now() + 12_000
+    while (Date.now() < deadline) {
+      if (seq !== hybridFtsStatusRefreshSeq) return
+      if (activeLorebookId.value !== id) return
+      await refreshActiveLorebookHybridFts()
+      if (seq !== hybridFtsStatusRefreshSeq) return
+      const lb = activeLorebook.value
+      if (lb.id !== id) return
+      if (!lorebookHasVectorEntries(lb)) return
+      const built = lb.builtHybridFtsSpec?.trim() || ''
+      const expected = formatHybridFtsSpec(lorebookEffectiveHybridFts(lb))
+      if (built === expected) return
+      if (built && built !== expected) return
+      await sleepMs(400)
+    }
+  } finally {
+    if (seq === hybridFtsStatusRefreshSeq) {
+      hybridFtsStatusRefreshing.value = false
+    }
+  }
 }
 
 async function rebuildActiveLorebook(): Promise<void> {
@@ -245,12 +273,19 @@ function onMultiSelectKeydown(evt: KeyboardEvent) {
   store.exitMultiSelect()
 }
 
+watch(lastSavedAt, (savedAt, previous) => {
+  if (!savedAt || savedAt === previous) return
+  void refreshActiveLorebookHybridFtsAfterSave()
+})
+
 onMounted(() => {
   void store.loadFromServer()
   window.addEventListener('keydown', onMultiSelectKeydown)
 })
 
 onBeforeUnmount(() => {
+  hybridFtsStatusRefreshSeq += 1
+  hybridFtsStatusRefreshing.value = false
   window.removeEventListener('keydown', onMultiSelectKeydown)
 })
 

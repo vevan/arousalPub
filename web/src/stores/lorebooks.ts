@@ -7,6 +7,10 @@ import { lorebookGroupPickerItems } from '@/utils/entry-group-transfer'
 import { rebuildEntriesAfterRemoval, rebuildEntriesAfterSameLibraryMove } from '@/utils/entry-batch-transfer'
 import { allocateShortId } from '@/utils/short-id'
 import type { HybridFtsSettings } from '@/utils/hybrid-fts-settings'
+import {
+  lorebookHasVectorEntries,
+  normalizeClientBuiltHybridFtsSpec,
+} from '@/utils/lorebook-hybrid-fts-status'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 
@@ -108,7 +112,14 @@ function normalizeLorebook(lb: Lorebook): Lorebook {
       if (ga !== gb) return ga - gb
       return a.order - b.order
     })
-  return { ...lb, groups, entries }
+  const next = { ...lb, groups, entries }
+  const spec = normalizeClientBuiltHybridFtsSpec(
+    lb.builtHybridFtsSpec,
+    lorebookHasVectorEntries(next),
+  )
+  if (spec === undefined) delete next.builtHybridFtsSpec
+  else next.builtHybridFtsSpec = spec
+  return next
 }
 
 function normalizeServerDoc(raw: unknown): {
@@ -408,8 +419,13 @@ export const useLorebooksStore = defineStore('lorebooks', () => {
       if (patch.hybridFts == null) delete next.hybridFts
       else next.hybridFts = patch.hybridFts
     }
-    if (patch.builtHybridFtsSpec !== undefined) {
-      next.builtHybridFtsSpec = patch.builtHybridFtsSpec
+    if (Object.prototype.hasOwnProperty.call(patch, 'builtHybridFtsSpec')) {
+      const spec = normalizeClientBuiltHybridFtsSpec(
+        patch.builtHybridFtsSpec,
+        lorebookHasVectorEntries(next),
+      )
+      if (spec === undefined) delete next.builtHybridFtsSpec
+      else next.builtHybridFtsSpec = spec
     }
     if (patch.hybridFtsStale !== undefined) {
       next.hybridFtsStale = patch.hybridFtsStale

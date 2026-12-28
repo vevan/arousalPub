@@ -29,13 +29,12 @@ import {
   readGlobalHybridFtsSettings,
 } from './user-preferences-file.js'
 import {
-  hybridFtsSpecsMatch,
   parseHybridFtsSettingsStrict,
   resolveEffectiveHybridFtsSettings,
 } from './hybrid-fts-settings.js'
 import { isApiCredentialError } from './api-credential-resolve.js'
 import { resolveEmbeddingApiCredentials } from './embedding-credential-resolve.js'
-import { embeddingIndexMatchesProvider } from './embedding-profile.js'
+import { conversationMemoryIndexAllowsRecall } from './memory-index-ready.js'
 
 const PREVIEW_MAX_LEN = 240
 const TOP_K_MIN = 1
@@ -157,19 +156,10 @@ export function isConversationMemoryIndexReadyForRecall(
     | 'memoryEmbeddingDimensions'
     | 'memoryHybridFtsProfile'
   >,
-  provider: Parameters<typeof embeddingIndexMatchesProvider>[1],
-  effectiveHybridFts: Parameters<typeof hybridFtsSpecsMatch>[1],
+  provider: Parameters<typeof conversationMemoryIndexAllowsRecall>[1],
+  effectiveHybridFts: Parameters<typeof conversationMemoryIndexAllowsRecall>[2],
 ): boolean {
-  return (
-    embeddingIndexMatchesProvider(
-      {
-        embeddingProfile: index.memoryEmbeddingProfile,
-        embeddingModel: index.memoryEmbeddingModel,
-        embeddingDimensions: index.memoryEmbeddingDimensions,
-      },
-      provider,
-    ) && hybridFtsSpecsMatch(index.memoryHybridFtsProfile, effectiveHybridFts)
-  )
+  return conversationMemoryIndexAllowsRecall(index, provider, effectiveHybridFts)
 }
 
 export async function runContextRecallTest(

@@ -193,4 +193,16 @@ describe('hybridFtsSpecsMatch', () => {
       true,
     )
   })
+
+  it('treats a missing stamp as the default zh-ngram spec', () => {
+    assert.equal(
+      hybridFtsSpecsMatch(null, { profile: 'zh-ngram', dictVariant: null }),
+      true,
+    )
+    assert.equal(
+      hybridFtsSpecsMatch(null, { profile: 'zh-jieba', dictVariant: 'default' }),
+      false,
+    )
+  })
 })
+
